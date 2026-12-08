@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome — satu warna, sistem akan tint sesuai tema -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M30,28 L76,22 L82,84 L26,90 Z" />
+    <path
+        android:strokeColor="#000000"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:pathData="M38,44 L70,41" />
+    <path
+        android:strokeColor="#000000"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:pathData="M38,54 L64,52" />
+    <path
+        android:strokeColor="#000000"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M22,70 L86,64" />
+</vector>

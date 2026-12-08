@@ -29,19 +29,24 @@ data class SegiLayar(
 class AnalisDokumen(
     private val onSegi: (SegiLayar?) -> Unit,
     private val onCahaya: (terang: Float, bayangan: Boolean) -> Unit = { _, _ -> },
+    var modeBuku: Boolean = false,
+    var sisiBuku: Int = 2,
 ) : ImageAnalysis.Analyzer {
 
     private var terakhir = 0L
     private var sebelumnya: List<Titik>? = null
     private val penyangga = PenyanggaDeteksi(maksGagal = 8)
+    @Volatile private var sibuk = false
 
     override fun analyze(image: ImageProxy) {
+        if (sibuk) { image.close(); return }
         val sekarang = System.currentTimeMillis()
         if (sekarang - terakhir < 120) {
             image.close()
             return
         }
         terakhir = sekarang
+        sibuk = true
 
         try {
             val y = ambilY(image)
@@ -53,6 +58,7 @@ class AnalisDokumen(
         } catch (t: Throwable) {
             onSegi(null)
         } finally {
+            sibuk = false
             image.close()
         }
     }
@@ -67,14 +73,15 @@ class AnalisDokumen(
         val abu = Mat(tinggi, lebar, CvType.CV_8UC1)
         abu.put(0, 0, y)
 
-        val skala = 480.0 / lebar
+        val targetLebar = 640
+        val skala = if (lebar > targetLebar) targetLebar.toDouble() / lebar else 0.75
         val kecil = Mat()
         Imgproc.resize(abu, kecil, Size(lebar * skala, tinggi * skala))
+        abu.release()
 
         val kandidat = Pemindai.cariSegiEmpatKandidat(kecil, 3)
         if (kandidat.isEmpty()) {
-            // Jangan reset `sebelumnya` di sini: satu frame kosong bukan berarti kertas
-            // hilang. Penyangga yang menentukan kapan quad benar-benar dilepas.
+            kecil.release()
             val ditahan = penyangga.terima(null)
             if (ditahan == null) sebelumnya = null
             return ditahan
@@ -98,15 +105,23 @@ class AnalisDokumen(
         }
 
         val urutKandidat = ternormal.map { UrutSudut.urut(it) }
+        // Mode buku filter sisi: kiri <0.45, kanan >0.55, tengah bebas.
+        val kandidatSisi = if (!modeBuku || sisiBuku == 2) urutKandidat else {
+            val filtered = urutKandidat.filter { quad ->
+                val cx = quad.map { it.x }.average().toFloat()
+                if (sisiBuku == 0) cx < 0.45f else cx > 0.55f
+            }
+            if (filtered.isNotEmpty()) filtered else urutKandidat
+        }
         val lama = sebelumnya
 
         val dipilih: List<Titik>
         val stabil: Boolean
         if (lama == null) {
-            dipilih = urutKandidat.first()
+            dipilih = kandidatSisi.first()
             stabil = false
         } else {
-            val terbaik = Stabilkan.pilihTerdekat(urutKandidat, lama, IOU_GANTI)
+            val terbaik = Stabilkan.pilihTerdekat(kandidatSisi, lama, IOU_GANTI)
             if (terbaik != null) {
                 dipilih = terbaik
                 // Dibandingkan dengan quad halus, bukan frame mentah sebelumnya:
@@ -122,6 +137,7 @@ class AnalisDokumen(
 
         val halus = if (lama == null) dipilih else Stabilkan.halus(lama, dipilih, ALPHA_HALUS)
         sebelumnya = halus
+        kecil.release()
         return penyangga.terima(SegiLayar(halus, rasio, Stabilkan.luas(halus), stabil))
     }
 

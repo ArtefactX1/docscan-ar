@@ -73,12 +73,21 @@ object OcrEngine {
      * kosong sebagai pemicu dan biarkan Play Services mengunduh modelnya.
      */
     suspend fun siapkanModel(bahasa: BahasaOcr): Boolean {
-        val kosong = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+        val kosong = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
             eraseColor(android.graphics.Color.WHITE)
         }
-        return runCatching {
-            klien(bahasa).process(InputImage.fromBitmap(kosong, 0)).await()
-            true
-        }.getOrDefault(false)
+        return try {
+            runCatching {
+                klien(bahasa).process(InputImage.fromBitmap(kosong, 0)).await()
+                true
+            }.getOrDefault(false)
+        } finally {
+            kosong.recycle()
+        }
+    }
+
+    fun tutup() {
+        klien.values.forEach { runCatching { it.close() } }
+        klien.clear()
     }
 }

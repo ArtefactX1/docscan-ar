@@ -18,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zacky.docar.ui.theme.Aksen
@@ -41,7 +44,8 @@ fun IkonKotak(
             .size(48.dp)
             .clip(CircleShape)
             .background(if (aktif) Aksen else Color.Transparent)
-            .clickable(onClickLabel = label, onClick = onClick),
+            .clickable(onClickLabel = label, onClick = onClick)
+            .semantics { role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         IkonGambar(
@@ -61,7 +65,8 @@ fun TeksAksi(teks: String, aktifkan: Boolean = true, onClick: () -> Unit) {
         color = if (aktifkan) Aksen else TeksRedup.copy(alpha = 0.4f),
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clickable(enabled = aktifkan, onClick = onClick)
+            .clickable(enabled = aktifkan, onClickLabel = teks, onClick = onClick)
+            .semantics { role = Role.Button }
             .padding(vertical = S3),
     )
 }

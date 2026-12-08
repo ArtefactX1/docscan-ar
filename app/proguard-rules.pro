@@ -5,6 +5,7 @@
 # PdfBox memakai reflection untuk font dan security handler.
 -keep class com.tom_roush.pdfbox.** { *; }
 -keep class com.tom_roush.fontbox.** { *; }
+-keepclassmembers class com.tom_roush.pdfbox.pdmodel.font.PDType1Font { <clinit>(); *; }
 -dontwarn com.tom_roush.pdfbox.**
 -dontwarn com.tom_roush.fontbox.**
 

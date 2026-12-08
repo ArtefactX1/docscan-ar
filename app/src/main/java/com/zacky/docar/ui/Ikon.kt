@@ -33,6 +33,12 @@ enum class Ikon {
     Setelan,
     Arsip,
     Senter,
+    Gembok,
+    Getar,
+    Berkas,
+    Buku,
+    Sorot,
+    Kualitas,
 }
 
 @Composable
@@ -176,6 +182,87 @@ fun IkonGambar(
                     close()
                 }
                 drawPath(bolt, warna, style = Stroke(width = t, cap = StrokeCap.Round))
+            }
+
+            Ikon.Gembok -> {
+                drawRoundRect(
+                    warna, Offset(s * 0.28f, s * 0.46f), Size(s * 0.44f, s * 0.32f),
+                    CornerRadius(s * 0.06f), style = Stroke(t)
+                )
+                // busur gembok
+                val busur = Path().apply {
+                    moveTo(s * 0.35f, s * 0.46f)
+                    lineTo(s * 0.35f, s * 0.34f)
+                    cubicTo(s * 0.35f, s * 0.20f, s * 0.65f, s * 0.20f, s * 0.65f, s * 0.34f)
+                    lineTo(s * 0.65f, s * 0.46f)
+                }
+                drawPath(busur, warna, style = Stroke(t, cap = StrokeCap.Round))
+            }
+
+            Ikon.Getar -> {
+                // HP + gelombang
+                drawRoundRect(
+                    warna, Offset(s * 0.30f, s * 0.18f), Size(s * 0.26f, s * 0.64f),
+                    CornerRadius(s * 0.06f), style = Stroke(t)
+                )
+                val g1 = Path().apply {
+                    moveTo(s * 0.64f, s * 0.30f)
+                    quadraticTo(s * 0.76f, s * 0.50f, s * 0.64f, s * 0.70f)
+                }
+                val g2 = Path().apply {
+                    moveTo(s * 0.22f, s * 0.30f)
+                    quadraticTo(s * 0.10f, s * 0.50f, s * 0.22f, s * 0.70f)
+                }
+                drawPath(g1, warna, style = Stroke(t, cap = StrokeCap.Round))
+                drawPath(g2, warna, style = Stroke(t, cap = StrokeCap.Round))
+            }
+
+            Ikon.Berkas -> {
+                val p = Path().apply {
+                    moveTo(s * 0.28f, s * 0.18f)
+                    lineTo(s * 0.62f, s * 0.18f)
+                    lineTo(s * 0.72f, s * 0.30f)
+                    lineTo(s * 0.72f, s * 0.82f)
+                    lineTo(s * 0.28f, s * 0.82f)
+                    close()
+                }
+                drawPath(p, warna, style = Stroke(t))
+                garis(Offset(s * 0.62f, s * 0.18f), Offset(s * 0.62f, s * 0.30f), warna, t)
+                garis(Offset(s * 0.62f, s * 0.30f), Offset(s * 0.72f, s * 0.30f), warna, t)
+            }
+
+            Ikon.Buku -> {
+                drawRoundRect(
+                    warna, Offset(s * 0.18f, s * 0.22f), Size(s * 0.64f, s * 0.56f),
+                    CornerRadius(s * 0.06f), style = Stroke(t)
+                )
+                garis(Offset(s * 0.50f, s * 0.22f), Offset(s * 0.50f, s * 0.78f), warna, t)
+                // lengkung tengah buku
+                val mid = Path().apply {
+                    moveTo(s * 0.50f, s * 0.32f)
+                    quadraticTo(s * 0.56f, s * 0.50f, s * 0.50f, s * 0.68f)
+                }
+                drawPath(mid, warna, style = Stroke(t * 0.8f, cap = StrokeCap.Round))
+            }
+
+            Ikon.Sorot -> {
+                // marker highlight miring
+                val body = Path().apply {
+                    moveTo(s * 0.18f, s * 0.62f)
+                    lineTo(s * 0.28f, s * 0.20f)
+                    lineTo(s * 0.72f, s * 0.28f)
+                    lineTo(s * 0.62f, s * 0.70f)
+                    close()
+                }
+                drawPath(body, warna, style = Stroke(t))
+                garis(Offset(s * 0.30f, s * 0.46f), Offset(s * 0.60f, s * 0.50f), warna, t * 0.7f)
+            }
+
+            Ikon.Kualitas -> {
+                // 3 bar horizontal makin memanjang = kualitas
+                garis(Offset(s * 0.20f, s * 0.28f), Offset(s * 0.52f, s * 0.28f), warna, t)
+                garis(Offset(s * 0.20f, s * 0.50f), Offset(s * 0.68f, s * 0.50f), warna, t)
+                garis(Offset(s * 0.20f, s * 0.72f), Offset(s * 0.80f, s * 0.72f), warna, t)
             }
         }
     }

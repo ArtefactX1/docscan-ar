@@ -66,25 +66,30 @@ class DokumenDb(context: Context) :
         kotak: String,
     ): Long {
         val db = writableDatabase
-        val urutan = db.rawQuery(
-            "SELECT COALESCE(MAX(urutan), -1) + 1 FROM halaman WHERE dokumen_id = ?",
-            arrayOf(dokumenId.toString()),
-        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
-
-        val nilai = ContentValues().apply {
-            put("dokumen_id", dokumenId)
-            put("urutan", urutan)
-            put("gambar", gambar)
-            put("thumb", thumb)
-            put("teks", teks)
-            put("kotak", kotak)
+        db.beginTransaction()
+        try {
+            val urutan = db.rawQuery(
+                "SELECT COALESCE(MAX(urutan), -1) + 1 FROM halaman WHERE dokumen_id = ?",
+                arrayOf(dokumenId.toString()),
+            ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+            val nilai = ContentValues().apply {
+                put("dokumen_id", dokumenId)
+                put("urutan", urutan)
+                put("gambar", gambar)
+                put("thumb", thumb)
+                put("teks", teks)
+                put("kotak", kotak)
+            }
+            val id = db.insert("halaman", null, nilai)
+            if (id > 0) {
+                db.execSQL("INSERT INTO halaman_fts(rowid, teks) VALUES (?, ?)", arrayOf(id, teks))
+            }
+            db.setTransactionSuccessful()
+            if (id > 0) sentuh(dokumenId)
+            return id
+        } finally {
+            db.endTransaction()
         }
-        val id = db.insert("halaman", null, nilai)
-        if (id > 0) {
-            db.execSQL("INSERT INTO halaman_fts(rowid, teks) VALUES (?, ?)", arrayOf(id, teks))
-            sentuh(dokumenId)
-        }
-        return id
     }
 
     fun halaman(dokumenId: Long): List<Halaman> {
@@ -156,9 +161,21 @@ class DokumenDb(context: Context) :
         return hasil
     }
 
+    private fun sanitizeFts(q: String): String {
+        // FTS4 special: \" * ( ) - :  dan token kosong; kutip per kata aman.
+        val tokens = q.split(Regex("\\s+")).mapNotNull { tok ->
+            val t = tok.trim().trim('"', '\'', '*', '(', ')', '-', ':')
+            if (t.isEmpty()) null else t.replace("\"", "\"\"")
+        }
+        if (tokens.isEmpty()) return ""
+        return tokens.joinToString(" ") { "\"$it\"*" }
+    }
+
     fun cari(kata: String): List<Dokumen> {
         val bersih = kata.trim()
         if (bersih.isEmpty()) return dokumen()
+        val ftsQuery = sanitizeFts(bersih)
+        if (ftsQuery.isEmpty()) return emptyList()
         val hasil = mutableListOf<Dokumen>()
         readableDatabase.rawQuery(
             """
@@ -171,7 +188,7 @@ class DokumenDb(context: Context) :
             WHERE halaman_fts MATCH ?
             ORDER BY d.diubah DESC
             """.trimIndent(),
-            arrayOf("$bersih*"),
+            arrayOf(ftsQuery),
         ).use { k ->
             while (k.moveToNext()) {
                 hasil += Dokumen(
@@ -187,7 +204,29 @@ class DokumenDb(context: Context) :
         return hasil
     }
 
-    fun dokumenById(id: Long): Dokumen? = dokumen().firstOrNull { it.id == id }
+    fun dokumenByIdRaw(id: Long): Dokumen? {
+        readableDatabase.rawQuery(
+            """
+            SELECT d.id, d.nama, d.dibuat, d.diubah,
+                (SELECT COUNT(*) FROM halaman h WHERE h.dokumen_id = d.id) AS jumlah,
+                (SELECT h.thumb FROM halaman h WHERE h.dokumen_id = d.id ORDER BY h.urutan LIMIT 1) AS thumb
+            FROM dokumen d WHERE d.id = ? LIMIT 1
+            """.trimIndent(),
+            arrayOf(id.toString()),
+        ).use { k ->
+            if (!k.moveToFirst()) return null
+            return Dokumen(
+                id = k.getLong(0),
+                nama = k.getString(1),
+                dibuat = k.getLong(2),
+                diubah = k.getLong(3),
+                jumlahHalaman = k.getInt(4),
+                thumb = k.getString(5),
+            )
+        }
+    }
+
+    fun dokumenById(id: Long): Dokumen? = dokumenByIdRaw(id)
 
     fun ubahNama(id: Long, nama: String) {
         val nilai = ContentValues().apply { put("nama", nama) }
@@ -196,10 +235,16 @@ class DokumenDb(context: Context) :
 
     fun hapusDokumen(id: Long) {
         val db = writableDatabase
-        val idHalaman = halaman(id).map { it.id }
-        idHalaman.forEach { db.delete("halaman_fts", "rowid = ?", arrayOf(it.toString())) }
-        db.delete("halaman", "dokumen_id = ?", arrayOf(id.toString()))
-        db.delete("dokumen", "id = ?", arrayOf(id.toString()))
+        db.beginTransaction()
+        try {
+            val idHalaman = halaman(id).map { it.id }
+            idHalaman.forEach { db.delete("halaman_fts", "rowid = ?", arrayOf(it.toString())) }
+            db.delete("halaman", "dokumen_id = ?", arrayOf(id.toString()))
+            db.delete("dokumen", "id = ?", arrayOf(id.toString()))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     private fun sentuh(dokumenId: Long) {

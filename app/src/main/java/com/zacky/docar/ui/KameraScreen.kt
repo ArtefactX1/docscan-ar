@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,11 +59,21 @@ import com.zacky.docar.ui.theme.TeksRedup
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.delay
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.compose.ui.platform.LocalContext
 
 @Composable
 fun KameraScreen(
     sudutMaks: Float,
     modeSenter: Int,
+    autoCapture: Boolean,
+    getarSiap: Boolean,
+    modeBuku: Boolean,
+    sisiBuku: Int,
     onModeSenter: (Int) -> Unit,
     onFoto: (File) -> Unit,
     onArsip: () -> Unit,
@@ -87,6 +98,10 @@ fun KameraScreen(
     LaunchedEffect(Unit) {
         while (true) {
             delay(100)
+            if (!autoCapture) {
+                status = StatusCapture.SEARCH
+                continue
+            }
             val siapSensor = Kesiapan.siap(
                 lux = luxKini,
                 terangFrame = terangKini,
@@ -111,6 +126,13 @@ fun KameraScreen(
         else -> null
     }
     val kilat = remember { Animatable(0f) }
+    val ctx = LocalContext.current
+
+    LaunchedEffect(siap) {
+        if (siap && getarSiap) {
+            getar(ctx, 30L)
+        }
+    }
 
     LaunchedEffect(terkunci) {
         if (terkunci) {
@@ -127,6 +149,8 @@ fun KameraScreen(
             siap = siap,
             lux = sensor.lux,
             senter = senter,
+            modeBuku = modeBuku,
+            sisiBuku = sisiBuku,
             onFoto = { file ->
                 terkunci = true
                 mesin.reset()
@@ -139,7 +163,7 @@ fun KameraScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
-        PanduanKerataan(siap = siap, segi = segi)
+        PanduanKerataan(siap = siap, segi = segi, modeBuku = modeBuku)
 
         // Kilat putih singkat saat capture supaya pengguna tahu foto diambil.
         if (kilat.value > 0f) {
@@ -187,12 +211,10 @@ fun KameraScreen(
 }
 
 @Composable
-private fun PanduanKerataan(siap: Boolean, segi: SegiLayar?) {
+private fun PanduanKerataan(siap: Boolean, segi: SegiLayar?, modeBuku: Boolean = false) {
     val warna = if (siap) Siap else Color.White.copy(alpha = 0.55f)
     Canvas(Modifier.fillMaxSize()) {
-        // Belum ada kertas terdeteksi: tidak ada kotak sama sekali.
         val titik = segi?.titik?.takeIf { it.size == 4 } ?: return@Canvas
-        // FIT_CENTER: koordinat ternormalisasi dipetakan ke kotak gambar yang tampil.
         val rasio = segi.rasio
         val lebarGambar: Float
         val tinggiGambar: Float
@@ -240,6 +262,38 @@ private fun PanduanKerataan(siap: Boolean, segi: SegiLayar?) {
             center = Offset(size.width / 2f, tengah),
             style = Stroke(width = 1.5.dp.toPx()),
         )
+
+        // Mode buku: garis punggung tengah putus-putus hijau jika quad lebar (buku terbuka).
+        if (modeBuku) {
+            val lebarQuad = (sudut[1].x - sudut[0].x + sudut[2].x - sudut[3].x) / 2f
+            val tinggiQuad = (sudut[3].y - sudut[0].y + sudut[2].y - sudut[1].y) / 2f
+            if (lebarQuad > tinggiQuad * 0.8f) {
+                val cx = sudut.map { it.x }.average().toFloat()
+                drawLine(
+                    color = Siap.copy(alpha = 0.85f),
+                    start = Offset(cx, sudut.minOf { it.y }),
+                    end = Offset(cx, sudut.maxOf { it.y }),
+                    strokeWidth = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)),
+                )
+            }
+        }
+    }
+    if (modeBuku) {
+        // Hint teks di luar Canvas agar tidak terpotong
+        val showSpine = segi?.let {
+            val pts = it.titik
+            if (pts.size != 4) false else {
+                val lw = (pts[1].x - pts[0].x + pts[2].x - pts[3].x) / 2f
+                val lh = (pts[3].y - pts[0].y + pts[2].y - pts[1].y) / 2f
+                lw > lh * 0.8f
+            }
+        } ?: false
+        if (showSpine) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Arahkan punggung ke tengah", style = MaterialTheme.typography.labelSmall, color = Siap, modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+        }
     }
 }
 
@@ -256,7 +310,7 @@ private fun IkonAtas(ikon: Ikon, label: String, onClick: () -> Unit) {
     }
 }
 
-/** Satu baris mono: lebih cepat dibaca daripada empat chip. */
+/** Satu baris mono: lebih cepat dibaca daripada empat chip. Guard truncate: tanpa dokumen, chip diam/gerak tidak ditampilkan. */
 @Composable
 private fun Telemetri(
     sudut: Float,
@@ -276,16 +330,19 @@ private fun Telemetri(
         lux == null && terangFrame == null -> "—"
         else -> "cukup"
     }
-    val bagian = listOf(
-        String.format(Locale.US, "%.1f°", sudut) to datar,
-        cahaya to (cahaya == "cukup"),
-        (if (guncangan) "goyah" else "stabil") to !guncangan,
-        (if (adaDokumen) "kertas" else "—") to adaDokumen,
-        (if (diam) "diam" else "gerak") to diam,
-    )
+    // tanpa dokumen chip diam/gerak tidak relevan → hilangkan biar pendek
+    val bagian = buildList {
+        add(String.format(Locale.US, "%.1f°", sudut) to datar)
+        add(cahaya to (cahaya == "cukup"))
+        add((if (guncangan) "goyah" else "stabil") to !guncangan)
+        add((if (adaDokumen) "kertas" else "—") to adaDokumen)
+        if (adaDokumen) add((if (diam) "diam" else "gerak") to diam)
+    }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(S3, Alignment.CenterHorizontally),
     ) {
         bagian.forEachIndexed { i, (teks, baik) ->
@@ -345,18 +402,31 @@ private fun KontrolBawah(
 @Composable
 private fun SenterButton(senter: Boolean?, onClick: () -> Unit) {
     val nyala = senter == true
+    val redupHint = senter == null // auto mode di ruangan redup -> kedip hint
     val warna = when {
         nyala -> Latar
+        redupHint -> Peringatan
         senter == null -> Color.White.copy(alpha = 0.9f)
         else -> Color.White.copy(alpha = 0.4f)
     }
+    // kedip halus untuk hint senter auto saat redup
+    val alphaAnim = if (redupHint) {
+        val pulse = remember { Animatable(0.4f) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                pulse.animateTo(1f, tween(700))
+                pulse.animateTo(0.4f, tween(700))
+            }
+        }
+        pulse.value
+    } else 1f
 
     Box(
         modifier = Modifier
             .size(48.dp)
             .clip(CircleShape)
             .background(
-                if (nyala) Color(0xFFE7E9EC) else Color.White.copy(alpha = 0.1f)
+                if (nyala) Color(0xFFE7E9EC) else if (redupHint) Peringatan.copy(alpha = 0.2f * alphaAnim) else Color.White.copy(alpha = 0.1f)
             )
             .clickable(onClickLabel = "Mode senter", onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -406,5 +476,23 @@ private fun Shutter(terkunci: Boolean, progres: Float, onClick: () -> Unit) {
                     if (terkunci) Color.White.copy(alpha = 0.35f) else Color.White
                 )
         )
+    }
+}
+
+private fun getar(ctx: Context, ms: Long) {
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+            vm.defaultVibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            val vib = ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(ms)
+            }
+        }
     }
 }

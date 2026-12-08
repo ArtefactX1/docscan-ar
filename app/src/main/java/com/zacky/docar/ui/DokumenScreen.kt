@@ -1,9 +1,11 @@
 package com.zacky.docar.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,21 +23,31 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import com.zacky.docar.data.Dokumen
 import com.zacky.docar.data.Halaman
 import com.zacky.docar.ui.theme.Latar
@@ -49,6 +61,7 @@ import com.zacky.docar.ui.theme.S1
 import com.zacky.docar.ui.theme.S2
 import com.zacky.docar.ui.theme.S3
 import com.zacky.docar.ui.theme.S4
+import com.zacky.docar.ui.theme.S5
 
 @Composable
 fun DokumenScreen(
@@ -96,14 +109,23 @@ fun DokumenScreen(
         Spacer(Modifier.height(S3))
 
         if (halaman.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "Belum ada halaman",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TeksRedup,
-                )
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Box(
+                    Modifier.size(88.dp).clip(RoundedCornerShape(R2)).background(Permukaan),
+                    contentAlignment = Alignment.Center,
+                ) { IkonGambar(Ikon.Berkas, TeksRedup, ukuran = 32.dp, tebal = 1.6.dp) }
+                Spacer(Modifier.height(S3))
+                Text("Belum ada halaman", style = MaterialTheme.typography.bodyMedium, color = Teks)
+                Spacer(Modifier.height(S1))
+                Text("Tambah halaman dari kamera", style = MaterialTheme.typography.labelSmall, color = TeksRedup)
             }
         } else {
+            var pratinjau by remember { mutableStateOf<Halaman?>(null) }
+
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f),
@@ -118,8 +140,13 @@ fun DokumenScreen(
                         onNaik = { onNaik(h) },
                         onTurun = { onTurun(h) },
                         onHapus = { onHapusHalaman(h) },
+                        onLongPress = { pratinjau = h },
                     )
                 }
+            }
+
+            pratinjau?.let { h ->
+                PratinjauHalaman(halaman = h, onDismiss = { pratinjau = null })
             }
         }
 
@@ -146,6 +173,7 @@ fun DokumenScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BarisHalaman(
     nomor: Int,
@@ -156,6 +184,7 @@ private fun BarisHalaman(
     onNaik: () -> Unit,
     onTurun: () -> Unit,
     onHapus: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val gambar = remember(halaman.thumb) {
         BitmapFactory.decodeFile(halaman.thumb)?.asImageBitmap()
@@ -166,6 +195,7 @@ private fun BarisHalaman(
             .fillMaxWidth()
             .clip(RoundedCornerShape(R2))
             .background(Permukaan)
+            .combinedClickable(onClick = {}, onLongClick = onLongPress)
             .padding(S3),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -209,6 +239,35 @@ private fun BarisHalaman(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PratinjauHalaman(halaman: Halaman, onDismiss: () -> Unit) {
+    val bmp = remember(halaman.thumb) {
+        BitmapFactory.decodeFile(halaman.thumb)?.asImageBitmap()
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Latar) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = S4).padding(bottom = S5),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(R2)),
+                    contentScale = ContentScale.FillWidth,
+                )
+            }
+            Spacer(Modifier.height(S3))
+            Text(
+                text = halaman.teks.ifBlank { "Tanpa teks" }.take(300),
+                style = MaterialTheme.typography.bodySmall,
+                color = TeksRedup,
+            )
+        }
+    }
+}
+
 @Composable
 private fun IkonBaris(
     ikon: Ikon,
@@ -220,7 +279,8 @@ private fun IkonBaris(
         modifier = Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .clickable(enabled = aktif, onClickLabel = label, onClick = onClick),
+            .clickable(enabled = aktif, onClickLabel = label, onClick = onClick)
+            .semantics { role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         IkonGambar(

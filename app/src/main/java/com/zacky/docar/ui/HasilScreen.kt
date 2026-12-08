@@ -49,6 +49,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -79,8 +82,11 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ProsesScreen(
     file: File,
+    modeBuku: Boolean = false,
+    sisiBuku: Int = 2,
     onSelesai: (Bitmap, List<Titik>, List<Titik>?) -> Unit,
     onGagal: () -> Unit,
+    onBatal: () -> Unit = {},
 ) {
     var tahap by remember { mutableIntStateOf(0) }
 
@@ -90,16 +96,18 @@ fun ProsesScreen(
             onGagal()
             return@LaunchedEffect
         }
-        tahap = 1
         val ditemukan = withContext(Dispatchers.Default) { Pemindai.cariTepi(asli) }
+        tahap = 1
         val sudut = ditemukan ?: Pemindai.sudutCadangan(asli.width, asli.height)
         tahap = 2
         withContext(Dispatchers.Default) { Pemindai.rapikan(asli, sudut, ModeWarna.ABU) }
-        tahap = 4
+        tahap = 3
         onSelesai(asli, sudut, ditemukan)
     }
 
-    val langkah = listOf("Memotong tepi", "Meluruskan perspektif", "Memperjelas teks", "Membaca teks")
+    val sisiLabel = when (sisiBuku) { 0 -> "kiri"; 1 -> "kanan"; else -> "tengah" }
+    val langkah = if (modeBuku) listOf("Memotong tepi", "Deteksi punggung buku", "Potong sisi $sisiLabel", "Memperjelas")
+    else listOf("Memotong tepi", "Meluruskan perspektif", "Memperjelas teks", "Membaca teks")
 
     Column(
         modifier = Modifier
@@ -109,10 +117,14 @@ fun ProsesScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(S5))
-        Text("Memproses", style = MaterialTheme.typography.headlineMedium, color = Teks)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(S2)) {
+            Text("Memproses", style = MaterialTheme.typography.headlineMedium, color = Teks, modifier = Modifier.weight(1f))
+            Text("Batal", style = MaterialTheme.typography.labelMedium, color = TeksRedup, modifier = Modifier
+                .clip(RoundedCornerShape(R2)).clickable { onBatal() }.padding(horizontal = 12.dp, vertical = 8.dp))
+        }
         Spacer(Modifier.height(S2))
         Text(
-            text = "Tetap di halaman ini sampai selesai.",
+            text = if (modeBuku) "Mode buku: ${if (sisiBuku == 0) "kiri" else if (sisiBuku == 1) "kanan" else "tengah"}" else "Tetap di halaman ini sampai selesai.",
             style = MaterialTheme.typography.bodySmall,
             color = TeksRedup,
         )
@@ -127,7 +139,7 @@ fun ProsesScreen(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = if (tahap == 0) "Mencari tepi kertas…" else "Tahap $tahap dari 4",
+                text = if (tahap == 0) "Mencari tepi kertas…" else "Tahap $tahap dari ${langkah.size}",
                 style = MaterialTheme.typography.labelMedium,
                 color = TeksRedup,
             )
@@ -171,7 +183,10 @@ fun HasilScreen(
     sudutAwal: List<Titik>,
     ditemukan: List<Titik>?,
     menyimpan: Boolean = false,
+    modeBuku: Boolean = false,
+    sisiBuku: Int = 2,
     onSimpan: (Bitmap) -> Unit,
+    onSimpanDanLanjut: ((Bitmap) -> Unit)? = null,
     onScanUlang: () -> Unit,
 ) {
     var sudut by remember { mutableStateOf(sudutAwal) }
@@ -180,13 +195,36 @@ fun HasilScreen(
     var hasil by remember { mutableStateOf<Bitmap?>(null) }
     var memproses by remember { mutableStateOf(false) }
     var sheetMode by remember { mutableStateOf(false) }
+    var sisiAktif by remember { mutableIntStateOf(sisiBuku) }
 
-    // Preview lama tetap tampil selama yang baru dibuat, seperti ScanScreen PdfCraft.
-    // LaunchedEffect membatalkan sendiri job lama saat sudut/warna berubah.
-    LaunchedEffect(sudut, warna) {
+    // Undo stack sudut: simpan max 10 history agar bisa kembali.
+    val riwayatSudut = remember { androidx.compose.runtime.mutableStateListOf<List<Titik>>() }
+    fun pushSudut(s: List<Titik>) {
+        if (riwayatSudut.size >= 10) riwayatSudut.removeAt(0)
+        riwayatSudut.add(s)
+    }
+
+    // Quad buku konsisten: crop di A4 lalu remap ke koordinat asli agar editor sudut tidak meleset.
+    var sudutEfektif by remember { mutableStateOf(sudutAwal) }
+    LaunchedEffect(sudutAwal) { sudutEfektif = sudutAwal }
+    LaunchedEffect(sudut, warna, sisiAktif, modeBuku) {
         memproses = true
-        val keluaran = withContext(Dispatchers.Default) { Pemindai.rapikan(asli, sudut, warna) }
-        hasil = keluaran
+        val prev = hasil
+        val keluaran = withContext(Dispatchers.Default) {
+            val base = Pemindai.rapikan(asli, sudut, warna)
+            if (!modeBuku) return@withContext base to sudut
+            val spine = Pemindai.deteksiPunggung(base)
+            val cropped = Pemindai.potongSisiBuku(base, spine, sisiAktif)
+            val quadA4 = Pemindai.quadCropSisiBuku(base.width, base.height, spine, sisiAktif)
+            val sudutBaru = Pemindai.remapKeAsli(quadA4, sudut, base.width, base.height)
+            // base 8MB tidak perlu lagi setelah dipotong
+            if (cropped !== base) base.recycle()
+            cropped to sudutBaru
+        }
+        // recycle hasil sebelumnya kalau berganti warna/sisi
+        if (prev != null && prev !== keluaran.first && prev !== asli) prev.recycle()
+        hasil = keluaran.first
+        if (modeBuku) sudutEfektif = keluaran.second
         memproses = false
     }
 
@@ -242,8 +280,12 @@ fun HasilScreen(
                 if (ubahSudut) {
                     SudutEditor(
                         asli = asli,
-                        sudut = sudut,
-                        onSudut = { sudut = it },
+                        sudut = if (modeBuku) sudutEfektif else sudut,
+                        onSudut = { baru ->
+                            if (baru != sudut) pushSudut(sudut)
+                            sudut = baru
+                            sudutEfektif = baru
+                        },
                     )
                 }
             }
@@ -270,9 +312,10 @@ fun HasilScreen(
             Spacer(Modifier.height(S1))
             Row(horizontalArrangement = Arrangement.spacedBy(S4)) {
                 TeksAksi("Auto-detect", aktifkan = ditemukan != null) {
-                    ditemukan?.let { sudut = it }
+                    ditemukan?.let { pushSudut(sudut); sudut = it }
                 }
                 TeksAksi("Seluruh foto") {
+                    pushSudut(sudut)
                     sudut = listOf(
                         Titik(0f, 0f),
                         Titik(asli.width.toFloat(), 0f),
@@ -280,27 +323,79 @@ fun HasilScreen(
                         Titik(0f, asli.height.toFloat()),
                     )
                 }
+                if (riwayatSudut.isNotEmpty()) {
+                    TeksAksi("Undo", aktifkan = true) {
+                        val prev = riwayatSudut.removeLastOrNull()
+                        if (prev != null) sudut = prev
+                    }
+                }
+            }
+        }
+
+        if (modeBuku) {
+            Spacer(Modifier.height(S3))
+            Row(horizontalArrangement = Arrangement.spacedBy(S2)) {
+                listOf(0 to "Kiri buku", 1 to "Kanan buku", 2 to "Tengah").forEach { (idx, lbl) ->
+                    val aktif = sisiAktif == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(R2))
+                            .background(if (aktif) Aksen else Permukaan)
+                            .border(1.dp, if (aktif) Aksen else Garis, RoundedCornerShape(R2))
+                            .clickable { sisiAktif = idx },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(lbl, style = MaterialTheme.typography.labelSmall, color = if (aktif) Latar else Teks)
+                    }
+                }
             }
         }
 
         Spacer(Modifier.height(S4))
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clip(RoundedCornerShape(R2))
-                .background(Aksen)
-                .clickable(enabled = !memproses && !menyimpan) { onSimpan(hasil ?: asli) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = if (menyimpan) "Menyimpan…" else "Simpan PDF",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = Latar,
-            )
+        // ponytail: 2 tombol berurutan rawan salah tap di layar kecil → pakai Column spacedBy + semantics Role.Button
+        val tombolEnabled = !memproses && !menyimpan
+        Column(verticalArrangement = Arrangement.spacedBy(S2), modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clip(RoundedCornerShape(R2))
+                    .background(Aksen)
+                    .clickable(enabled = tombolEnabled, onClickLabel = "Simpan PDF", onClick = { onSimpan(hasil ?: asli) })
+                    .semantics { role = Role.Button },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (menyimpan) "Menyimpan…" else "Simpan PDF",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = Latar,
+                )
+            }
+
+            if (modeBuku && onSimpanDanLanjut != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(R2))
+                        .border(1.dp, Garis, RoundedCornerShape(R2))
+                        .background(Permukaan)
+                        .clickable(enabled = tombolEnabled, onClickLabel = "Simpan dan scan sisi lain", onClick = { onSimpanDanLanjut(hasil ?: asli) })
+                        .semantics { role = Role.Button },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (menyimpan) "Menyimpan…" else "Simpan & scan sisi lain",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Teks,
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(S3))

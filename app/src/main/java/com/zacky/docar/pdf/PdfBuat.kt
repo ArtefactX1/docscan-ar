@@ -27,6 +27,7 @@ object PdfBuat {
         file: File,
         judul: String,
         sorot: String? = null,
+        kualitasJpeg: Int = 92,
     ) {
         if (!siap) {
             PDFBoxResourceLoader.init(context.applicationContext)
@@ -46,7 +47,7 @@ object PdfBuat {
                 dokumen.addPage(halamanPdf)
 
                 val jpeg = ByteArrayOutputStream().use { aliran ->
-                    h.gambar.compress(Bitmap.CompressFormat.JPEG, 92, aliran)
+                    h.gambar.compress(Bitmap.CompressFormat.JPEG, kualitasJpeg.coerceIn(70, 100), aliran)
                     aliran.toByteArray()
                 }
                 val gambar = PDImageXObject.createFromByteArray(dokumen, jpeg, "halaman")
@@ -97,9 +98,16 @@ object PdfBuat {
         }
     }
 
-    /** Font standar PDF hanya mendukung WinAnsi; ganti karakter di luar itu. */
-    private fun bersihkan(teks: String): String = teks
-        .map { if (it.code in 32..255) it else ' ' }
-        .joinToString("")
-        .trim()
+    /** Font standar PDF hanya WinAnsi; ganti di luar 32..255. */
+    private fun bersihkan(teks: String): String {
+        val sb = StringBuilder(teks.length)
+        var ada = false
+        for (c in teks) {
+            val ok = c.code in 32..255
+            sb.append(if (ok) c else ' ')
+            if (ok && c != ' ') ada = true
+        }
+        if (!ada) return ""
+        return sb.toString().trim()
+    }
 }

@@ -3,11 +3,12 @@ package com.zacky.docar.kamera
 import android.content.Context
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.AspectRatio
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
@@ -29,7 +30,9 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.delay
 
-private const val RATIO = AspectRatio.RATIO_4_3
+private val SELECTOR_4_3 = ResolutionSelector.Builder()
+    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+    .build()
 
 class KameraController {
     internal var ambil: (() -> Unit)? = null
@@ -48,6 +51,8 @@ fun KameraPreview(
     siap: Boolean,
     lux: Float?,
     senter: Boolean?,
+    modeBuku: Boolean = false,
+    sisiBuku: Int = 2,
     onFoto: (File) -> Unit,
     onSegi: (SegiLayar?) -> Unit,
     onCahaya: (terang: Float, bayangan: Boolean) -> Unit = { _, _ -> },
@@ -67,7 +72,7 @@ fun KameraPreview(
     // layar meleset karena PreviewView memakai FIT_CENTER.
     val imageAnalysis = remember {
         ImageAnalysis.Builder()
-            .setTargetAspectRatio(RATIO)
+            .setResolutionSelector(SELECTOR_4_3)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
     }
@@ -84,7 +89,13 @@ fun KameraPreview(
             onCahaya = { terang, bayangan ->
                 utama.execute { onCahayaKini(terang, bayangan) }
             },
+            modeBuku = modeBuku,
+            sisiBuku = sisiBuku,
         )
+    }
+    LaunchedEffect(modeBuku, sisiBuku) {
+        analis.modeBuku = modeBuku
+        analis.sisiBuku = sisiBuku
     }
 
     DisposableEffect(Unit) {
@@ -124,7 +135,7 @@ fun KameraPreview(
             {
                 provider = future.get()
                 val preview = Preview.Builder()
-                    .setTargetAspectRatio(RATIO)
+                    .setResolutionSelector(SELECTOR_4_3)
                     .build()
                     .also {
                     it.setSurfaceProvider(previewView.surfaceProvider)

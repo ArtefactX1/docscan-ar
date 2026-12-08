@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Safe zone 66dp centered at 54,54. Dokumen di tengah ikon adaptif. -->
+    <!-- Dokumen -->
+    <path
+        android:fillColor="#EDEFF2"
+        android:pathData="M30,28 L76,22 L82,84 L26,90 Z" />
+    <!-- Garis 1 -->
+    <path
+        android:strokeColor="#0A0A0B"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:pathData="M38,44 L70,41" />
+    <path
+        android:strokeColor="#0A0A0B"
+        android:strokeWidth="4.2"
+        android:strokeAlpha="0.35"
+        android:strokeLineCap="round"
+        android:pathData="M38,54 L64,52" />
+    <!-- Sapuan hijau -->
+    <path
+        android:strokeColor="#3DDC97"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M22,70 L86,64" />
+</vector>

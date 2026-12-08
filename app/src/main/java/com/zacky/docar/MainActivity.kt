@@ -1,9 +1,5 @@
 package com.zacky.docar
 
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -23,13 +19,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.core.content.FileProvider
 import com.zacky.docar.data.Dokumen
 import com.zacky.docar.data.DokumenDb
+import com.zacky.docar.data.DokumenState
 import com.zacky.docar.data.Halaman
 import com.zacky.docar.data.Pengaturan
 import com.zacky.docar.data.Repositori
-import com.zacky.docar.gambar.Titik
+import com.zacky.docar.data.bersihkanCache
+import com.zacky.docar.data.bukaPdf
+import com.zacky.docar.data.hitungUkuranSimpan
+import com.zacky.docar.data.naik as naikUtil
+import com.zacky.docar.data.turun as turunUtil
+import com.zacky.docar.data.tulis
 import com.zacky.docar.ocr.BahasaOcr
 import com.zacky.docar.ocr.OcrEngine
 import com.zacky.docar.ui.ArsipScreen
@@ -37,11 +38,13 @@ import com.zacky.docar.ui.DokumenScreen
 import com.zacky.docar.ui.HasilScreen
 import com.zacky.docar.ui.IzinKamera
 import com.zacky.docar.ui.KameraScreen
+import com.zacky.docar.ui.Layar
 import com.zacky.docar.ui.MenuScreen
 import com.zacky.docar.ui.PetunjukScreen
 import com.zacky.docar.ui.TentangScreen
 import com.zacky.docar.ui.PengaturanScreen
 import com.zacky.docar.ui.ProsesScreen
+import com.zacky.docar.ui.SplashOverlay
 import com.zacky.docar.ui.theme.DocScanTheme
 import java.io.File
 import java.text.SimpleDateFormat
@@ -50,23 +53,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private sealed interface Layar {
-    data object Menu : Layar
-    data object Petunjuk : Layar
-    data object Tentang : Layar
-    data class Kamera(val target: Long?) : Layar
-    data class Proses(val file: File, val target: Long?) : Layar
-    data class Hasil(
-        val asli: Bitmap,
-        val sudut: List<Titik>,
-        val ditemukan: List<Titik>?,
-        val target: Long?,
-    ) : Layar
-    data object Arsip : Layar
-    data object Setelan : Layar
-    data class Dokumen(val id: Long) : Layar
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,6 +68,24 @@ class MainActivity : ComponentActivity() {
                         packageManager.getPackageInfo(packageName, 0).versionName
                     }.getOrNull() ?: "—"
                 }
+                val buildCode = remember {
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        packageManager.getPackageInfo(packageName, 0).longVersionCode
+                    }.getOrDefault(1L)
+                }
+                var ukuranSimpan by remember { mutableStateOf("—") }
+                LaunchedEffect(Unit) {
+                    ukuranSimpan = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val total = hitungUkuranSimpan(this@MainActivity)
+                            when {
+                                total < 1024L * 1024L -> "${total / 1024L} KB"
+                                else -> "%.1f MB".format(total / (1024.0 * 1024.0))
+                            }
+                        }.getOrDefault("—")
+                    }
+                }
                 // Pembukaan pertama langsung ke petunjuk, setelah itu ke menu.
                 var layar by remember {
                     mutableStateOf<Layar>(
@@ -89,13 +93,21 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 var menyimpan by remember { mutableStateOf(false) }
+                val dokumenState = remember { DokumenState() }
                 var daftar by remember { mutableStateOf<List<Dokumen>>(emptyList()) }
                 var kueri by remember { mutableStateOf("") }
+                // sinkron daftar <-> DokumenState holder
+                LaunchedEffect(daftar) { dokumenState.ganti(daftar) }
                 var dokumen by remember { mutableStateOf<Dokumen?>(null) }
                 var halaman by remember { mutableStateOf<List<Halaman>>(emptyList()) }
                 var galat by remember { mutableStateOf<String?>(null) }
                 val scope = rememberCoroutineScope()
                 var eksporId by remember { mutableStateOf<Long?>(null) }
+                var splashTampak by remember { mutableStateOf(true) }
+
+                SplashOverlay(tampak = splashTampak, onSelesai = { splashTampak = false })
+
+                var eksporProgress by remember { mutableStateOf<Pair<Int,Int>?>(null) }
 
                 val simpanPdf = rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument("application/pdf")
@@ -107,20 +119,26 @@ class MainActivity : ComponentActivity() {
                                 runCatching {
                                     val file = if (kueri.isBlank()) {
                                         repo.pdfDari(id).takeIf { it.exists() }
-                                            ?: repo.bangunPdf(id)
+                                            ?: repo.bangunPdf(id, kualitasJpeg = pengaturan.kualitasJpeg, onProgress = { cur, tot -> eksporProgress = cur to tot })
                                     } else {
-                                        repo.bangunPdf(id, kueri)
+                                        repo.bangunPdf(id, kueri, pengaturan.kualitasJpeg, onProgress = { cur, tot -> eksporProgress = cur to tot })
                                     } ?: return@runCatching false
-                                    tulis(this@MainActivity, uri) { out ->
-                                        file.inputStream().use { it.copyTo(out) }
-                                    }
+                                    tulis(this@MainActivity, uri) { out -> file.inputStream().use { it.copyTo(out) } }
                                 }.getOrDefault(false)
                             }
-                            Toast.makeText(
-                                this@MainActivity,
-                                if (ok) "PDF diekspor" else "Ekspor PDF gagal",
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            eksporProgress = null
+                            Toast.makeText(this@MainActivity, if (ok) "PDF diekspor" else "Ekspor PDF gagal", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+
+                val simpanZip = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("application/zip")
+                ) { uri ->
+                    if (uri != null) {
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { repo.backupDbZip(uri) }
+                            Toast.makeText(this@MainActivity, if (ok) "Backup zip diekspor" else "Backup gagal", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -133,18 +151,11 @@ class MainActivity : ComponentActivity() {
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) {
                                 runCatching {
-                                    val teks = repo.halaman(id)
-                                        .joinToString("\n\n") { it.teks }
-                                    tulis(this@MainActivity, uri) { out ->
-                                        out.write(teks.toByteArray())
-                                    }
+                                    val teks = repo.bangunTxt(id)
+                                    tulis(this@MainActivity, uri) { out -> out.write(teks.toByteArray()) }
                                 }.getOrDefault(false)
                             }
-                            Toast.makeText(
-                                this@MainActivity,
-                                if (ok) "TXT diekspor" else "Ekspor TXT gagal",
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            Toast.makeText(this@MainActivity, if (ok) "TXT diekspor" else "Ekspor TXT gagal", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -166,18 +177,20 @@ class MainActivity : ComponentActivity() {
                     if (layar is Layar.Petunjuk) pengaturan.tandaiPanduan()
                     layar = when (val aktif = layar) {
                         is Layar.Dokumen -> Layar.Arsip
-                        is Layar.Hasil -> Layar.Kamera(aktif.target)
+                        is Layar.Hasil -> Layar.Kamera(aktif.target, aktif.let { 2 })
                         else -> Layar.Menu
                     }
                 }
-                // Proses tidak boleh ditinggal di tengah pemrosesan.
-                BackHandler(enabled = layar is Layar.Proses) { }
 
                 when (val aktif = layar) {
                         is Layar.Menu -> MenuScreen(
                             jumlahDokumen = daftar.size,
+                            jumlahHalaman = daftar.sumOf { it.jumlahHalaman },
+                            totalUkuran = ukuranSimpan,
                             versi = versi,
+                            terbaru = daftar.take(3),
                             onPindai = { layar = Layar.Kamera(null) },
+                            onBukaDokumen = { d -> layar = Layar.Dokumen(d.id) },
                             onArsip = { layar = Layar.Arsip },
                             onPetunjuk = { layar = Layar.Petunjuk },
                             onTentang = { layar = Layar.Tentang },
@@ -191,7 +204,22 @@ class MainActivity : ComponentActivity() {
                         )
                         is Layar.Tentang -> TentangScreen(
                             versi = versi,
+                            code = buildCode,
+                            ukuranPenyimpanan = ukuranSimpan,
                             onKembali = { layar = Layar.Menu },
+                            onBersihkanCache = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { bersihkanCache(this@MainActivity) }
+                                    ukuranSimpan = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val t = hitungUkuranSimpan(this@MainActivity)
+                                            if (t < 1024*1024) "${t/1024} KB" else "%.1f MB".format(t/1048576.0)
+                                        }.getOrDefault("—")
+                                    }
+                                    Toast.makeText(this@MainActivity, "Cache dibersihkan", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onBackup = { simpanZip.launch("docscan-backup-${System.currentTimeMillis()}.zip") },
                         )
                         // Izin kamera baru diminta saat pengguna membuka pemindai.
                         is Layar.Kamera -> if (!izinDiberikan) {
@@ -200,29 +228,55 @@ class MainActivity : ComponentActivity() {
                             KameraScreen(
                                 sudutMaks = pengaturan.sudutMaks,
                                 modeSenter = pengaturan.modeSenter,
+                                autoCapture = pengaturan.autoCapture == 1,
+                                getarSiap = pengaturan.getarSiap == 1,
+                                modeBuku = pengaturan.modeBuku == 1,
+                                sisiBuku = pengaturan.sisiBuku,
                                 onModeSenter = pengaturan::ubahSenter,
-                                onFoto = { layar = Layar.Proses(it, aktif.target) },
+                                onFoto = { layar = Layar.Proses(it, aktif.target, pengaturan.modeBuku == 1, pengaturan.sisiBuku) },
                                 onArsip = { layar = Layar.Arsip },
                                 onKembali = { layar = Layar.Menu },
                             )
                         }
 
-                        is Layar.Proses -> ProsesScreen(
-                            file = aktif.file,
-                            onSelesai = { asli, sudut, ditemukan ->
-                                layar = Layar.Hasil(asli, sudut, ditemukan, aktif.target)
-                            },
-                            onGagal = {
-                                Toast.makeText(this, "Foto gagal dibaca", Toast.LENGTH_SHORT).show()
-                                layar = Layar.Kamera(aktif.target)
-                            },
-                        )
+                        is Layar.Proses -> {
+                            var batalDialog by remember { mutableStateOf(false) }
+                            BackHandler(enabled = true) { batalDialog = true }
+                            ProsesScreen(
+                                file = aktif.file,
+                                modeBuku = aktif.modeBuku,
+                                sisiBuku = aktif.sisiBuku,
+                                onSelesai = { asli, sudut, ditemukan ->
+                                    layar = Layar.Hasil(asli, sudut, ditemukan, aktif.target)
+                                },
+                                onGagal = {
+                                    Toast.makeText(this, "Foto gagal dibaca", Toast.LENGTH_SHORT).show()
+                                    layar = Layar.Kamera(aktif.target, aktif.sisiBuku)
+                                },
+                                onBatal = { batalDialog = true },
+                            )
+                            if (batalDialog) {
+                                AlertDialog(
+                                    onDismissRequest = { batalDialog = false },
+                                    title = { Text("Batalkan pemrosesan?") },
+                                    text = { Text("Foto masih diproses. Yakin ingin kembali ke kamera?") },
+                                    confirmButton = {
+                                        TextButton(onClick = { batalDialog = false; layar = Layar.Kamera(aktif.target, aktif.sisiBuku) }) { Text("Ya, batal") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { batalDialog = false }) { Text("Lanjut") }
+                                    },
+                                )
+                            }
+                        }
 
                         is Layar.Hasil -> HasilScreen(
                             asli = aktif.asli,
                             sudutAwal = aktif.sudut,
                             ditemukan = aktif.ditemukan,
                             menyimpan = menyimpan,
+                            modeBuku = pengaturan.modeBuku == 1,
+                            sisiBuku = pengaturan.sisiBuku,
                             onSimpan = { bitmap ->
                                 menyimpan = true
                                 scope.launch {
@@ -234,6 +288,7 @@ class MainActivity : ComponentActivity() {
                                                 id,
                                                 bitmap,
                                                 BahasaOcr.dari(pengaturan.bahasaOcr),
+                                                pengaturan.kualitasJpeg,
                                             )
                                             bersihkanCache(this@MainActivity)
                                             id
@@ -258,6 +313,36 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
+                            onSimpanDanLanjut = { bitmap ->
+                                // Simpan lalu otomatis scan sisi lawan (kiri<->kanan) jika buku aktif.
+                                val sisiLawan = when (pengaturan.sisiBuku) { 0 -> 1; 1 -> 0; else -> 0 }
+                                menyimpan = true
+                                scope.launch {
+                                    val hasil = runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            val id = aktif.target
+                                                ?: repo.buatDokumen(namaBaru())
+                                            repo.tambahHalaman(
+                                                id,
+                                                bitmap,
+                                                BahasaOcr.dari(pengaturan.bahasaOcr),
+                                                pengaturan.kualitasJpeg,
+                                            )
+                                            bersihkanCache(this@MainActivity)
+                                            id
+                                        }
+                                    }
+                                    menyimpan = false
+                                    hasil.onSuccess { id ->
+                                        Toast.makeText(this@MainActivity, "Tersimpan, scan sisi lain", Toast.LENGTH_SHORT).show()
+                                        pengaturan.ubahSisiBuku(sisiLawan)
+                                        layar = Layar.Kamera(id, sisiLawan)
+                                    }.onFailure {
+                                        Log.e("DocScanAR", "gagal simpan halaman", it)
+                                        galat = it.stackTraceToString()
+                                    }
+                                }
+                            },
                             onScanUlang = { layar = Layar.Kamera(aktif.target) },
                         )
 
@@ -266,6 +351,12 @@ class MainActivity : ComponentActivity() {
                             kueri = kueri,
                             onKueri = { kueri = it },
                             onBuka = { layar = Layar.Dokumen(it.id) },
+                            onHapus = { d ->
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { repo.hapusDokumen(d.id) }
+                                    daftar = withContext(Dispatchers.IO) { repo.cari(kueri) }
+                                }
+                            },
                             onKembali = { layar = Layar.Menu },
                         )
 
@@ -273,6 +364,12 @@ class MainActivity : ComponentActivity() {
                             sudutMaks = pengaturan.sudutMaks,
                             modeSenter = pengaturan.modeSenter,
                             bahasaOcr = pengaturan.bahasaOcr,
+                            autoCapture = pengaturan.autoCapture,
+                            kualitasJpeg = pengaturan.kualitasJpeg,
+                            modeBuku = pengaturan.modeBuku,
+                            sisiBuku = pengaturan.sisiBuku,
+                            getarSiap = pengaturan.getarSiap,
+                            pdfOtomatis = pengaturan.simpanOtomatisPdf,
                             onSudut = pengaturan::ubahSudut,
                             onSenter = pengaturan::ubahSenter,
                             onBahasa = pengaturan::ubahBahasa,
@@ -290,6 +387,13 @@ class MainActivity : ComponentActivity() {
                                     ).show()
                                 }
                             },
+                            onAuto = pengaturan::ubahAuto,
+                            onJpeg = pengaturan::ubahJpeg,
+                            onModeBuku = pengaturan::ubahModeBuku,
+                            onSisiBuku = pengaturan::ubahSisiBuku,
+                            onGetar = pengaturan::ubahGetar,
+                            onPdfOtomatis = pengaturan::ubahPdfOtomatis,
+                            onReset = { pengaturan.resetDefault() },
                             onKembali = { layar = Layar.Menu },
                         )
 
@@ -343,84 +447,41 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                eksporProgress?.let { (cur, tot) ->
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("Mengekspor $cur/$tot") },
+                        text = { Text("Membuat PDF…", style = MaterialTheme.typography.bodySmall) },
+                        confirmButton = {},
+                    )
+                }
+
                 galat?.let { teks ->
                     AlertDialog(
                         onDismissRequest = { galat = null },
                         title = { Text("Gagal menyimpan") },
-                        text = {
-                            Text(
-                                text = teks.take(1500),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { galat = null }) { Text("Tutup") }
-                        },
+                        text = { Text(text = teks.take(1500), style = MaterialTheme.typography.bodySmall) },
+                        confirmButton = { TextButton(onClick = { galat = null }) { Text("Tutup") } },
                     )
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        OcrEngine.tutup()
     }
 }
 
 private fun namaBaru(): String =
     "Scan " + SimpleDateFormat("d MMM yyyy HH.mm", Locale("id", "ID")).format(Date())
 
-private fun naik(daftar: List<Halaman>, halaman: Halaman): List<Long> {
-    val ids = daftar.map { it.id }.toMutableList()
-    val i = ids.indexOf(halaman.id)
-    if (i > 0) {
-        val tmp = ids[i - 1]
-        ids[i - 1] = ids[i]
-        ids[i] = tmp
-    }
-    return ids
-}
+private fun naik(daftar: List<Halaman>, halaman: Halaman): List<Long> =
+    naikUtil(daftar, halaman).map { it.id }
 
-private fun turun(daftar: List<Halaman>, halaman: Halaman): List<Long> {
-    val ids = daftar.map { it.id }.toMutableList()
-    val i = ids.indexOf(halaman.id)
-    if (i >= 0 && i < ids.lastIndex) {
-        val tmp = ids[i + 1]
-        ids[i + 1] = ids[i]
-        ids[i] = tmp
-    }
-    return ids
-}
-
-/** JPEG mentah dari kamera tidak perlu disimpan setelah halaman jadi. */
-private fun bersihkanCache(context: Context) {
-    context.cacheDir.listFiles()
-        ?.filter { it.name.startsWith("scan_") && it.name.endsWith(".jpg") }
-        ?.forEach { it.delete() }
-}
-
-/** Tulis ke URI SAF. False kalau stream tidak bisa dibuka. */
-private fun tulis(context: Context, uri: Uri, isi: (java.io.OutputStream) -> Unit): Boolean =
-    context.contentResolver.openOutputStream(uri)?.use { out ->
-        isi(out)
-        true
-    } ?: false
+private fun turun(daftar: List<Halaman>, halaman: Halaman): List<Long> =
+    turunUtil(daftar, halaman).map { it.id }
 
 private fun namaBerkas(nama: String): String =
     nama.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").trim().ifEmpty { "dokumen" }
-
-private fun bukaPdf(context: Context, berkas: File) {
-    if (!berkas.exists()) {
-        Toast.makeText(context, "PDF belum dibuat", Toast.LENGTH_SHORT).show()
-        return
-    }
-    val uri = FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.fileprovider",
-        berkas,
-    )
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/pdf")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    runCatching { context.startActivity(intent) }
-        .onFailure {
-            Toast.makeText(context, "Tidak ada aplikasi pembaca PDF", Toast.LENGTH_SHORT).show()
-        }
-}

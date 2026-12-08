@@ -40,12 +40,13 @@ class Repositori(private val context: Context, private val db: DokumenDb) {
         dokumenId: Long,
         bitmap: Bitmap,
         bahasa: BahasaOcr = BahasaOcr.LATIN,
+        kualitasJpeg: Int = 92,
     ): Long {
         val (gambar, baris) = bacaTegak(bitmap, bahasa)
         val dasar = "h_${System.currentTimeMillis()}"
 
         val berkas = File(folderHalaman, "$dasar.jpg")
-        FileOutputStream(berkas).use { gambar.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        FileOutputStream(berkas).use { gambar.compress(Bitmap.CompressFormat.JPEG, kualitasJpeg.coerceIn(70, 100), it) }
 
         val kecil = Bitmap.createScaledBitmap(
             gambar,
@@ -76,28 +77,30 @@ class Repositori(private val context: Context, private val db: DokumenDb) {
     }
 
     /**
-     * Halaman miring menghasilkan teks OCR jauh lebih sedikit. Kalau hasil awal
-     * tipis, tiga rotasi dicoba pada versi kecil lalu OCR diulang pada bitmap final.
+     * OCR tegak: coba orientasi 0 dulu; hanya jika <30 char baru coba 90/270 pada
+     * versi kecil untuk hemat 1 OCR call mayoritas kasus tegak.
      */
     private suspend fun bacaTegak(
         bitmap: Bitmap,
         bahasa: BahasaOcr,
     ): Pair<Bitmap, List<BarisOcr>> {
         val awal = OcrEngine.baca(bitmap, bahasa)
-        if (!Orientasi.perluCobaLain(awal.sumOf { it.teks.length })) return bitmap to awal
+        val len0 = awal.sumOf { it.teks.length }
+        if (!Orientasi.perluCobaLain(len0)) return bitmap to awal
 
         val kecil = Pemindai.kecilkan(bitmap, 480)
-        val jumlah = IntArray(4)
-        jumlah[0] = awal.sumOf { it.teks.length }
-        for (i in 1..3) {
-            val putar = Pemindai.putar(kecil, i * 90)
-            jumlah[i] = OcrEngine.baca(putar, bahasa).sumOf { it.teks.length }
+        var bestIdx = 0; var bestLen = len0
+        // Hanya 90 dan 270 yang umum miring; 180 jarang, skip hemat.
+        for (rot in listOf(1, 3)) {
+            val putar = Pemindai.putar(kecil, rot * 90)
+            val l = OcrEngine.baca(putar, bahasa).sumOf { it.teks.length }
+            if (l > bestLen) { bestLen = l; bestIdx = rot }
+            if (putar !== kecil) putar.recycle()
         }
+        if (kecil !== bitmap) kecil.recycle()
 
-        val pilihan = Orientasi.terbaik(jumlah)
-        if (pilihan == 0) return bitmap to awal
-
-        val tegak = Pemindai.putar(bitmap, pilihan * 90)
+        if (bestIdx == 0) return bitmap to awal
+        val tegak = Pemindai.putar(bitmap, bestIdx * 90)
         return tegak to OcrEngine.baca(tegak, bahasa)
     }
 
@@ -126,32 +129,59 @@ class Repositori(private val context: Context, private val db: DokumenDb) {
 
     /**
      * [sorot] hanya untuk ekspor, jadi hasilnya file terpisah dan PDF arsip tetap bersih.
+     * onProgress dipakai untuk progress bar ekspor.
      */
-    suspend fun bangunPdf(dokumenId: Long, sorot: String? = null): File? {
+    suspend fun bangunPdf(
+        dokumenId: Long,
+        sorot: String? = null,
+        kualitasJpeg: Int = 92,
+        onProgress: ((Int, Int) -> Unit)? = null,
+    ): File? {
         val daftar = db.halaman(dokumenId)
         if (daftar.isEmpty()) {
             runCatching { pdfDari(dokumenId).delete() }
             return null
         }
 
-        val halaman = daftar.mapNotNull { h ->
-            val bitmap = BitmapFactory.decodeFile(h.gambar) ?: return@mapNotNull null
-            HalamanPdf(bitmap, KotakTeks.dariJson(h.kotak))
+        val halaman = mutableListOf<HalamanPdf>()
+        daftar.forEachIndexed { idx, h ->
+            onProgress?.invoke(idx, daftar.size)
+            val bitmap = BitmapFactory.decodeFile(h.gambar) ?: return@forEachIndexed
+            halaman.add(HalamanPdf(bitmap, KotakTeks.dariJson(h.kotak)))
         }
         if (halaman.isEmpty()) return null
 
-        val file = if (sorot.isNullOrBlank()) {
-            pdfDari(dokumenId)
-        } else {
-            File(folderPdf, "dok_${dokumenId}_sorot.pdf")
-        }
-        PdfBuat.buat(
-            context,
-            halaman,
-            file,
-            dokumenById(dokumenId)?.nama ?: "Dokumen",
-            sorot,
-        )
+        val file = if (sorot.isNullOrBlank()) pdfDari(dokumenId) else File(folderPdf, "dok_${dokumenId}_sorot.pdf")
+        PdfBuat.buat(context, halaman, file, dokumenById(dokumenId)?.nama ?: "Dokumen", sorot, kualitasJpeg)
+        onProgress?.invoke(halaman.size, halaman.size)
         return file
     }
+
+    /** Ekspor TXT dengan header dokumen. */
+    fun bangunTxt(dokumenId: Long): String {
+        val dok = dokumenById(dokumenId)
+        val daftar = db.halaman(dokumenId)
+        val header = "Dokumen: ${dok?.nama ?: "—"}\nHalaman: ${daftar.size}\nTanggal: ${java.text.SimpleDateFormat("d MMM yyyy HH:mm", java.util.Locale("id","ID")).format(java.util.Date(dok?.dibuat ?: System.currentTimeMillis()))}\n\n"
+        val isi = daftar.joinToString("\n\n--- Halaman ${daftar.size} ---\n\n") { it.teks.ifBlank { "(tanpa teks)" } }
+        return header + isi
+    }
+
+    /** Zip backup DB + filesDir info via SAF uri. */
+    fun backupDbZip(uri: android.net.Uri): Boolean = runCatching {
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            val zos = java.util.zip.ZipOutputStream(out)
+            // DB file
+            val dbFile = context.getDatabasePath("docscan.db")
+            if (dbFile.exists()) {
+                zos.putNextEntry(java.util.zip.ZipEntry("docscan.db"))
+                dbFile.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
+            // manifest
+            zos.putNextEntry(java.util.zip.ZipEntry("manifest.txt"))
+            zos.write("DocScan AR backup ${java.util.Date()}\nDokumen: ${db.dokumen().size}\n".toByteArray())
+            zos.closeEntry()
+            zos.finish()
+        } != null
+    }.getOrDefault(false)
 }

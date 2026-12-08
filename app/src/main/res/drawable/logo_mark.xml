@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <!-- Dokumen miring — off-white -->
+    <path
+        android:fillColor="#EDEFF2"
+        android:pathData="M30,16 L76,10 L80,76 L26,82 Z" />
+    <!-- Garis teks 1 -->
+    <path
+        android:strokeColor="#0A0A0B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M37,33 L68,30" />
+    <!-- Garis teks 2 -->
+    <path
+        android:strokeColor="#0A0A0B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeAlpha="0.35"
+        android:pathData="M37,46 L62,44" />
+    <!-- Sapuan hijau — aksi pindai -->
+    <path
+        android:strokeColor="#3DDC97"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M20,63 L86,57" />
+</vector>

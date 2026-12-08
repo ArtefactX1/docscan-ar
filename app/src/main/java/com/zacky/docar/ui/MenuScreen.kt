@@ -1,6 +1,7 @@
 package com.zacky.docar.ui
 
-import androidx.compose.foundation.Canvas
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,27 +17,39 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zacky.docar.R
+import com.zacky.docar.data.Dokumen
 import com.zacky.docar.ui.theme.Aksen
 import com.zacky.docar.ui.theme.Angka
 import com.zacky.docar.ui.theme.Garis
 import com.zacky.docar.ui.theme.Latar
 import com.zacky.docar.ui.theme.Permukaan
 import com.zacky.docar.ui.theme.PermukaanNaik
+import com.zacky.docar.ui.theme.R1
 import com.zacky.docar.ui.theme.R2
 import com.zacky.docar.ui.theme.S1
 import com.zacky.docar.ui.theme.S2
@@ -44,94 +57,188 @@ import com.zacky.docar.ui.theme.S3
 import com.zacky.docar.ui.theme.S4
 import com.zacky.docar.ui.theme.S5
 import com.zacky.docar.ui.theme.S6
-import com.zacky.docar.ui.theme.Siap
 import com.zacky.docar.ui.theme.Teks
 import com.zacky.docar.ui.theme.TeksRedup
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun MenuScreen(
     jumlahDokumen: Int,
+    jumlahHalaman: Int,
+    totalUkuran: String = "",
     versi: String,
+    terbaru: List<Dokumen>,
     onPindai: () -> Unit,
+    onBukaDokumen: (Dokumen) -> Unit,
     onArsip: () -> Unit,
     onPetunjuk: () -> Unit,
     onTentang: () -> Unit,
     onSetelan: () -> Unit,
 ) {
-    Column(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(Latar)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = S4),
+        verticalArrangement = Arrangement.spacedBy(S2),
     ) {
-        Spacer(Modifier.height(S6))
+        item { Spacer(Modifier.height(S4)) }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(S3),
-        ) {
-            LogoMark()
-            Column {
-                Text(
-                    text = "DocScan AR",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Teks,
-                )
-                Text(
-                    text = "Pemindai dokumen · semua lokal",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TeksRedup,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(S6))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .clip(RoundedCornerShape(R2))
-                .background(PermukaanNaik)
-                .clickable(onClickLabel = "Pindai dokumen", onClick = onPindai)
-                .padding(horizontal = S4),
-        ) {
+        item {
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(S3),
             ) {
-                IkonGambar(Ikon.Kamera, Aksen, ukuran = 22.dp)
-                Text(
-                    text = "Pindai dokumen",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Teks,
-                    modifier = Modifier.weight(1f),
-                )
-                IkonGambar(Ikon.Panah, TeksRedup, ukuran = 18.dp)
+                LogoMark()
+                Column {
+                    Text(
+                        text = "DocScan AR",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+                        color = Teks,
+                    )
+                    Text(
+                        text = "Pemindai dokumen · semua lokal",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TeksRedup,
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(S5))
+        item { Spacer(Modifier.height(S3)) }
 
-        DaftarBaris(
-            baris = listOf(
-                BarisData(Ikon.Arsip, "Arsip", if (jumlahDokumen > 0) "$jumlahDokumen" else null, onArsip),
-                BarisData(Ikon.Petunjuk, "Petunjuk", null, onPetunjuk),
-                BarisData(Ikon.Info, "Tentang", versi, onTentang),
-                BarisData(Ikon.Setelan, "Pengaturan", null, onSetelan),
-            ),
-        )
+        // Hero CTA — satu-satunya terang di dark, dominan.
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(R2))
+                    .background(Aksen)
+                    .clickable(onClickLabel = "Pindai dokumen", onClick = onPindai)
+                    .semantics { role = Role.Button }
+                    .padding(horizontal = S4, vertical = S4),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(S3),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Latar.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) { IkonGambar(Ikon.Kamera, Latar, ukuran = 24.dp) }
+                    Column(Modifier.weight(1f)) {
+                        Text("Pindai dokumen", style = MaterialTheme.typography.titleMedium, color = Latar)
+                        Text("Arahkan, jaga datar, otomatis jepret", style = MaterialTheme.typography.labelSmall, color = Latar.copy(alpha = 0.62f))
+                    }
+                    IkonGambar(Ikon.Panah, Latar.copy(alpha = 0.7f), ukuran = 18.dp)
+                }
+            }
+        }
 
-        Spacer(Modifier.weight(1f))
+        // Stats + total ukuran
+        if (jumlahDokumen > 0) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(S2), modifier = Modifier.fillMaxWidth()) {
+                    StatKartu("$jumlahDokumen", "dokumen", Modifier.weight(1f))
+                    StatKartu("$jumlahHalaman", "halaman", Modifier.weight(1f))
+                    if (totalUkuran.isNotEmpty()) {
+                        StatKartu(totalUkuran, "ukuran", Modifier.weight(1f))
+                    }
+                }
+            }
+        }
 
-        Text(
-            text = "Tidak ada gambar yang dikirim ke server",
-            style = MaterialTheme.typography.labelSmall,
-            color = TeksRedup.copy(alpha = 0.7f),
-            modifier = Modifier.padding(bottom = S5),
-        )
+        // Recent 3
+        if (terbaru.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = S3),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Terbaru", style = MaterialTheme.typography.labelMedium, color = TeksRedup)
+                    if (jumlahDokumen > 3) {
+                        Text(
+                            "Lihat semua",
+                            style = MaterialTheme.typography.labelSmall.copy(color = Aksen),
+                            modifier = Modifier.clickable(onClick = onArsip),
+                        )
+                    }
+                }
+            }
+            items(terbaru.take(3), key = { it.id }) { d ->
+                BarisDokumenRingkas(d, onBukaDokumen)
+            }
+        }
+
+        item { Spacer(Modifier.height(S2)) }
+
+        item {
+            DaftarBaris(
+                baris = listOf(
+                    BarisData(Ikon.Arsip, "Arsip", if (jumlahDokumen > 0) "$jumlahDokumen" else null, onArsip),
+                    BarisData(Ikon.Petunjuk, "Petunjuk", null, onPetunjuk),
+                    BarisData(Ikon.Info, "Tentang", versi, onTentang),
+                    BarisData(Ikon.Setelan, "Pengaturan", null, onSetelan),
+                ),
+            )
+        }
+
+        item { Spacer(Modifier.height(S4)) }
+
+        item {
+            Text(
+                text = "Tidak ada gambar yang dikirim ke server · semua pemrosesan di perangkat",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = TeksRedup.copy(alpha = 0.7f),
+                modifier = Modifier.padding(bottom = S5),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatKartu(angka: String, label: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(R2))
+            .background(Permukaan)
+            .padding(horizontal = S4, vertical = S3),
+    ) {
+        Text(angka, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = Teks)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = TeksRedup)
+    }
+}
+
+@Composable
+private fun BarisDokumenRingkas(d: Dokumen, onBuka: (Dokumen) -> Unit) {
+    val bmp = remember(d.thumb) { d.thumb?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(R2))
+            .background(Permukaan)
+            .clickable { onBuka(d) }
+            .padding(S3),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(width = 36.dp, height = 48.dp).clip(RoundedCornerShape(R1)).background(Color(0xFFF4F1EA)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(d.nama, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = Teks, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${d.jumlahHalaman} hal · ${tanggalPendek(d.diubah)}", style = MaterialTheme.typography.labelSmall, color = TeksRedup)
+        }
+        IkonGambar(Ikon.Panah, TeksRedup.copy(alpha = 0.5f), ukuran = 14.dp)
     }
 }
 
@@ -156,75 +263,35 @@ private fun DaftarBaris(baris: List<BarisData>) {
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
                     .clickable(onClickLabel = b.label, onClick = b.onClick)
+                    .semantics { role = Role.Button }
                     .padding(horizontal = S4),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(S3),
             ) {
                 IkonGambar(b.ikon, TeksRedup, ukuran = 20.dp)
-                Text(
-                    text = b.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Teks,
-                    modifier = Modifier.weight(1f),
-                )
-                if (b.nilai != null) {
-                    Text(text = b.nilai, style = Angka, color = TeksRedup)
-                }
+                Text(b.label, style = MaterialTheme.typography.bodyMedium, color = Teks, modifier = Modifier.weight(1f))
+                if (b.nilai != null) Text(b.nilai, style = Angka, color = TeksRedup)
                 IkonGambar(Ikon.Panah, TeksRedup.copy(alpha = 0.6f), ukuran = 16.dp)
             }
             if (i != baris.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = S4 + 20.dp + S3),
-                    thickness = 1.dp,
-                    color = Garis,
-                )
+                HorizontalDivider(Modifier.padding(start = S4 + 20.dp + S3), 1.dp, Garis)
             }
         }
     }
 }
 
-/** Tanda aplikasi: halaman miring dengan sapuan pindai, sama seperti ikon launcher. */
 @Composable
 private fun LogoMark() {
-    Canvas(Modifier.size(44.dp)) {
-        val s = size.minDimension
-        val jalur = Path().apply {
-            moveTo(s * 0.3f, s * 0.16f)
-            lineTo(s * 0.76f, s * 0.1f)
-            lineTo(s * 0.8f, s * 0.76f)
-            lineTo(s * 0.26f, s * 0.82f)
-            close()
-        }
-        drawPath(jalur, Color(0xFFEDEFF2))
-
-        drawLine(
-            color = Color(0xFF0A0A0B).copy(alpha = 0.25f),
-            start = Offset(s * 0.37f, s * 0.33f),
-            end = Offset(s * 0.68f, s * 0.3f),
-            strokeWidth = s * 0.06f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = Color(0xFF0A0A0B).copy(alpha = 0.25f),
-            start = Offset(s * 0.37f, s * 0.46f),
-            end = Offset(s * 0.62f, s * 0.44f),
-            strokeWidth = s * 0.06f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = Siap,
-            start = Offset(s * 0.2f, s * 0.63f),
-            end = Offset(s * 0.86f, s * 0.57f),
-            strokeWidth = s * 0.075f,
-            cap = StrokeCap.Round,
-        )
-        // Bingkai tipis supaya logo tidak menyatu dengan latar gelap.
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.06f),
-            topLeft = Offset(0f, 0f),
-            size = size,
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.22f),
-            style = Stroke(width = 1.dp.toPx()),
-        )
-    }
+    Image(
+        painter = painterResource(R.drawable.logo_mark),
+        contentDescription = null,
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(PermukaanNaik)
+            .padding(6.dp),
+    )
 }
+
+private fun tanggalPendek(ms: Long): String =
+    SimpleDateFormat("d MMM", Locale("id", "ID")).format(Date(ms))
