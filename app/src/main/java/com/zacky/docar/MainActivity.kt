@@ -9,6 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +51,7 @@ import com.zacky.docar.ui.PengaturanScreen
 import com.zacky.docar.ui.ProsesScreen
 import com.zacky.docar.ui.SplashOverlay
 import com.zacky.docar.ui.theme.DocScanTheme
+import com.zacky.docar.pdf.PdfBuat
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -55,6 +61,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    /**
+     * Prewarm PdfBox sekali per proses. Init mengekstrak aset font (~1 detik);
+     * jalan di IO saat Menu tampil supaya simpan pertama tidak macet.
+     */
+    private var pdfSiap = false
+    private fun prewarmPdf() {
+        if (pdfSiap) return
+        pdfSiap = true
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            runCatching { PdfBuat.prewarm(this@MainActivity) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -162,8 +181,13 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(layar, kueri) {
                     when (val aktif = layar) {
-                        is Layar.Menu ->
+                        is Layar.Menu -> {
                             daftar = withContext(Dispatchers.IO) { repo.dokumen() }
+                            // Prewarm PdfBox di background saat Menu tampil: init pertama
+                            // butuh ~1 detik (ekstrak aset font). Kalau nunggu sampai
+                            // simpan pertama, tombol Simpan terasa macet.
+                            prewarmPdf()
+                        }
                         is Layar.Arsip -> daftar = withContext(Dispatchers.IO) { repo.cari(kueri) }
                         is Layar.Dokumen -> withContext(Dispatchers.IO) {
                             dokumen = repo.dokumenById(aktif.id)
@@ -182,7 +206,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                when (val aktif = layar) {
+                // Transisi layar: crossfade 180ms. Tanpa slide — PreviewView
+                // dan foto full-res berat, slide bikin jank di HP kentang.
+                AnimatedContent(
+                    targetState = layar,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+                    label = "layar",
+                ) { layarAktif ->
+                    when (layarAktif) {
                         is Layar.Menu -> MenuScreen(
                             jumlahDokumen = daftar.size,
                             jumlahHalaman = daftar.sumOf { it.jumlahHalaman },
@@ -233,7 +264,7 @@ class MainActivity : ComponentActivity() {
                                 modeBuku = pengaturan.modeBuku == 1,
                                 sisiBuku = pengaturan.sisiBuku,
                                 onModeSenter = pengaturan::ubahSenter,
-                                onFoto = { layar = Layar.Proses(it, aktif.target, pengaturan.modeBuku == 1, pengaturan.sisiBuku) },
+                                onFoto = { file, quad -> layar = Layar.Proses(file, layarAktif.target, quad, pengaturan.modeBuku == 1, pengaturan.sisiBuku) },
                                 onArsip = { layar = Layar.Arsip },
                                 onKembali = { layar = Layar.Menu },
                             )
@@ -243,15 +274,16 @@ class MainActivity : ComponentActivity() {
                             var batalDialog by remember { mutableStateOf(false) }
                             BackHandler(enabled = true) { batalDialog = true }
                             ProsesScreen(
-                                file = aktif.file,
-                                modeBuku = aktif.modeBuku,
-                                sisiBuku = aktif.sisiBuku,
+                                file = layarAktif.file,
+                                previewQuad = layarAktif.previewQuad,
+                                modeBuku = layarAktif.modeBuku,
+                                sisiBuku = layarAktif.sisiBuku,
                                 onSelesai = { asli, sudut, ditemukan ->
-                                    layar = Layar.Hasil(asli, sudut, ditemukan, aktif.target)
+                                    layar = Layar.Hasil(asli, sudut, ditemukan, layarAktif.target)
                                 },
                                 onGagal = {
-                                    Toast.makeText(this, "Foto gagal dibaca", Toast.LENGTH_SHORT).show()
-                                    layar = Layar.Kamera(aktif.target, aktif.sisiBuku)
+                                    Toast.makeText(this@MainActivity, "Foto gagal dibaca", Toast.LENGTH_SHORT).show()
+                                    layar = Layar.Kamera(layarAktif.target, layarAktif.sisiBuku)
                                 },
                                 onBatal = { batalDialog = true },
                             )
@@ -261,7 +293,7 @@ class MainActivity : ComponentActivity() {
                                     title = { Text("Batalkan pemrosesan?") },
                                     text = { Text("Foto masih diproses. Yakin ingin kembali ke kamera?") },
                                     confirmButton = {
-                                        TextButton(onClick = { batalDialog = false; layar = Layar.Kamera(aktif.target, aktif.sisiBuku) }) { Text("Ya, batal") }
+                                        TextButton(onClick = { batalDialog = false; layar = Layar.Kamera(layarAktif.target, layarAktif.sisiBuku) }) { Text("Ya, batal") }
                                     },
                                     dismissButton = {
                                         TextButton(onClick = { batalDialog = false }) { Text("Lanjut") }
@@ -271,9 +303,9 @@ class MainActivity : ComponentActivity() {
                         }
 
                         is Layar.Hasil -> HasilScreen(
-                            asli = aktif.asli,
-                            sudutAwal = aktif.sudut,
-                            ditemukan = aktif.ditemukan,
+                            asli = layarAktif.asli,
+                            sudutAwal = layarAktif.sudut,
+                            ditemukan = layarAktif.ditemukan,
                             menyimpan = menyimpan,
                             modeBuku = pengaturan.modeBuku == 1,
                             sisiBuku = pengaturan.sisiBuku,
@@ -282,7 +314,7 @@ class MainActivity : ComponentActivity() {
                                 scope.launch {
                                     val hasil = runCatching {
                                         withContext(Dispatchers.IO) {
-                                            val id = aktif.target
+                                            val id = layarAktif.target
                                                 ?: repo.buatDokumen(namaBaru())
                                             repo.tambahHalaman(
                                                 id,
@@ -320,7 +352,7 @@ class MainActivity : ComponentActivity() {
                                 scope.launch {
                                     val hasil = runCatching {
                                         withContext(Dispatchers.IO) {
-                                            val id = aktif.target
+                                            val id = layarAktif.target
                                                 ?: repo.buatDokumen(namaBaru())
                                             repo.tambahHalaman(
                                                 id,
@@ -343,7 +375,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
-                            onScanUlang = { layar = Layar.Kamera(aktif.target) },
+                            onScanUlang = { layar = Layar.Kamera(layarAktif.target) },
                         )
 
                         is Layar.Arsip -> ArsipScreen(
@@ -354,6 +386,12 @@ class MainActivity : ComponentActivity() {
                             onHapus = { d ->
                                 scope.launch {
                                     withContext(Dispatchers.IO) { repo.hapusDokumen(d.id) }
+                                    daftar = withContext(Dispatchers.IO) { repo.cari(kueri) }
+                                }
+                            },
+                            onHapusBanyak = { target ->
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { repo.hapusBanyak(target.map { it.id }) }
                                     daftar = withContext(Dispatchers.IO) { repo.cari(kueri) }
                                 }
                             },
@@ -400,7 +438,7 @@ class MainActivity : ComponentActivity() {
                         is Layar.Dokumen -> {
                             val d = dokumen
                             if (d == null) {
-                                LaunchedEffect(aktif.id) { layar = Layar.Arsip }
+                                LaunchedEffect(layarAktif.id) { layar = Layar.Arsip }
                             } else {
                                 DokumenScreen(
                                     dokumen = d,
@@ -446,6 +484,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
 
                 eksporProgress?.let { (cur, tot) ->
                     AlertDialog(

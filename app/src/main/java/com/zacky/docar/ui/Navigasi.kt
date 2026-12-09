@@ -9,7 +9,13 @@ sealed interface Layar {
     data object Petunjuk : Layar
     data object Tentang : Layar
     data class Kamera(val target: Long?, val sisiAwal: Int = 2) : Layar
-    data class Proses(val file: File, val target: Long?, val modeBuku: Boolean = false, val sisiBuku: Int = 2) : Layar
+    data class Proses(
+        val file: File,
+        val target: Long?,
+        val previewQuad: List<com.zacky.docar.gambar.Titik>? = null,
+        val modeBuku: Boolean = false,
+        val sisiBuku: Int = 2,
+    ) : Layar
     data class Hasil(
         val asli: Bitmap,
         val sudut: List<Titik>,

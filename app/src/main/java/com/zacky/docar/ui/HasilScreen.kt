@@ -1,6 +1,8 @@
 package com.zacky.docar.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -82,6 +85,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ProsesScreen(
     file: File,
+    previewQuad: List<Titik>? = null,
     modeBuku: Boolean = false,
     sisiBuku: Int = 2,
     onSelesai: (Bitmap, List<Titik>, List<Titik>?) -> Unit,
@@ -96,7 +100,21 @@ fun ProsesScreen(
             onGagal()
             return@LaunchedEffect
         }
-        val ditemukan = withContext(Dispatchers.Default) { Pemindai.cariTepi(asli) }
+        val ditemukan: List<Titik>? = withContext(Dispatchers.Default) {
+            // Quad preview sudah tepat di posisi pengguna (ternormalisasi 0..1,
+            // ruang analyzer), tapi foto hasil bisa beda ukuran dari frame preview.
+            // Paksa lewat penguat agar skala/orientasi selalu sama.
+            val dariPreview = previewQuad
+                ?.takeIf { it.size == 4 && it.none { t -> t.x.isNaN() || t.y.isNaN() } }
+                ?.map {
+                    Titik(
+                        (it.x * asli.width).coerceIn(0f, asli.width.toFloat()),
+                        (it.y * asli.height).coerceIn(0f, asli.height.toFloat()),
+                    )
+                }
+                ?.let { Pemindai.validasiKeAsli(it, asli.width, asli.height) }
+            dariPreview ?: Pemindai.cariTepi(asli)
+        }
         tahap = 1
         val sudut = ditemukan ?: Pemindai.sudutCadangan(asli.width, asli.height)
         tahap = 2
@@ -146,24 +164,46 @@ fun ProsesScreen(
         }
 
         Spacer(Modifier.height(28.dp))
+        // Stepper animasi: lingkaran memakai animateColorAsState supaya transisi
+        // tahap tidak kedip; baris aktif sedikit membesar via animateFloatAsState.
         langkah.forEachIndexed { i, nama ->
             val selesai = i < tahap
             val aktif = i == tahap
+            val warnaGaris by androidx.compose.animation.animateColorAsState(
+                targetValue = if (selesai || aktif) Peringatan else Garis,
+                animationSpec = tween(250),
+                label = "step_garis",
+            )
+            val warnaTeks by androidx.compose.animation.animateColorAsState(
+                targetValue = if (selesai || aktif) Peringatan else TeksRedup,
+                animationSpec = tween(250),
+                label = "step_teks",
+            )
+            val skalaBaris by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (aktif) 1.03f else 1f,
+                animationSpec = tween(250),
+                label = "step_skala",
+            )
             Row(
-                modifier = Modifier.heightIn(min = 44.dp),
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .graphicsLayer {
+                        scaleX = skalaBaris
+                        scaleY = skalaBaris
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(S3),
             ) {
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .border(1.5.dp, if (selesai || aktif) Peringatan else Garis, CircleShape)
+                        .border(1.5.dp, warnaGaris, CircleShape)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
                     Text(
                         text = if (selesai) "✓" else "${i + 1}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (selesai || aktif) Peringatan else TeksRedup,
+                        color = warnaTeks,
                     )
                 }
                 Text(
@@ -190,6 +230,15 @@ fun HasilScreen(
     onScanUlang: () -> Unit,
 ) {
     var sudut by remember { mutableStateOf(sudutAwal) }
+    var saranUsang by remember { mutableStateOf(false) }
+    // Saran deteksi hanya valid untuk posisi awal. Sekali pengguna menggeser
+    // titik atau memakai saran lain, saran usang dan tidak boleh ditawarkan lagi
+    // sampai deteksi diulang — kalau tidak, satu tap bisa menukar halaman kanan
+    // dengan halaman kiri seperti di buku terbuka.
+    LaunchedEffect(sudutAwal) {
+        sudut = sudutAwal
+        saranUsang = false
+    }
     var ubahSudut by remember { mutableStateOf(false) }
     var warna by remember { mutableStateOf(ModeWarna.ABU) }
     var hasil by remember { mutableStateOf<Bitmap?>(null) }
@@ -270,12 +319,24 @@ fun HasilScreen(
                     .aspectRatio(asli.width.toFloat() / asli.height.toFloat())
                     .clip(RoundedCornerShape(R1)),
             ) {
-                Image(
-                    bitmap = (if (ubahSudut) asli else hasil ?: asli).asImageBitmap(),
-                    contentDescription = "Halaman hasil pemindaian",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                // Reveal: hasil fade+scale 250ms saat bitmap jadi. Ulangi tiap
+                // bitmap baru (key = hasil) supaya ganti warna/sisi ikut animasi.
+                androidx.compose.animation.AnimatedContent(
+                    targetState = if (ubahSudut) asli else hasil ?: asli,
+                    transitionSpec = {
+                        androidx.compose.animation.fadeIn(tween(250)) +
+                            androidx.compose.animation.scaleIn(tween(250), initialScale = 0.97f) togetherWith
+                            androidx.compose.animation.fadeOut(tween(150))
+                    },
+                    label = "hasil_reveal",
+                ) { bmp ->
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Halaman hasil pemindaian",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
 
                 if (ubahSudut) {
                     SudutEditor(
@@ -311,8 +372,24 @@ fun HasilScreen(
             )
             Spacer(Modifier.height(S1))
             Row(horizontalArrangement = Arrangement.spacedBy(S4)) {
-                TeksAksi("Auto-detect", aktifkan = ditemukan != null) {
-                    ditemukan?.let { pushSudut(sudut); sudut = it }
+                // Saran deteksi bisa menunjuk halaman lain (buku terbuka).
+                // bedaBesar = saran jauh dari quad aktif -> tampilkan titik penanda.
+                val bedaBesar = ditemukan
+                    ?.takeIf { !saranUsang }
+                    ?.let { jarakQuad(it, sudut, asli.width, asli.height) > 0.05f }
+                    ?: false
+                TeksAksi(
+                    teks = if (bedaBesar) "Auto-detect \u2022" else "Auto-detect",
+                    aktifkan = ditemukan != null,
+                ) {
+                    ditemukan?.let { pushSudut(sudut); sudut = it; saranUsang = true }
+                }
+                TeksAksi("Ulangi deteksi", aktifkan = saranUsang) {
+                    ditemukan?.let {
+                        pushSudut(sudut)
+                        sudut = it
+                        saranUsang = false
+                    }
                 }
                 TeksAksi("Seluruh foto") {
                     pushSudut(sudut)
@@ -322,6 +399,7 @@ fun HasilScreen(
                         Titik(asli.width.toFloat(), asli.height.toFloat()),
                         Titik(0f, asli.height.toFloat()),
                     )
+                    saranUsang = true
                 }
                 if (riwayatSudut.isNotEmpty()) {
                     TeksAksi("Undo", aktifkan = true) {
@@ -617,4 +695,16 @@ private fun SudutEditor(
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f)),
         )
     }
+}
+
+/** Jarak quad ternormalisasi: rata-rata pergeseran titik dibagi ukuran. */
+private fun jarakQuad(a: List<Titik>, b: List<Titik>, w: Int, h: Int): Float {
+    if (a.size != b.size || a.size != 4) return Float.MAX_VALUE
+    if (w <= 0 || h <= 0) return Float.MAX_VALUE
+    var jumlah = 0f
+    for (i in a.indices) {
+        jumlah += kotlin.math.abs(a[i].x - b[i].x) / w
+        jumlah += kotlin.math.abs(a[i].y - b[i].y) / h
+    }
+    return jumlah / (a.size * 2)
 }

@@ -36,25 +36,46 @@ fun ingatSensorKamera(): SensorKamera {
 
         state.tersedia = accel != null
 
+        // Listener GAME bisa 50Hz+; state Compose dibatasi 10Hz supaya layar
+        // Kamera tidak recompose tiap event. Nilai mentah tetap diproses
+        // (Guncangan jalan terus), yang di-throttle hanya publish ke state.
+        var terakhirAccel = 0L
+        var terakhirGyro = 0L
+        var terakhirLux = 0L
+
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
+                val sekarang = System.currentTimeMillis()
                 when (event.sensor.type) {
                     Sensor.TYPE_ACCELEROMETER -> {
                         val x = event.values[0]
                         val y = event.values[1]
                         val z = event.values[2]
-                        state.sudut = SudutHitung.kemiringan(x, y, z)
-                        state.guncangan = deteksi.perbarui(x, y, z)
+                        val goyang = deteksi.perbarui(x, y, z)
+                        if (Throttle.boleh(terakhirAccel, sekarang)) {
+                            terakhirAccel = sekarang
+                            state.sudut = SudutHitung.kemiringan(x, y, z)
+                            state.guncangan = goyang
+                        }
                     }
 
                     Sensor.TYPE_GYROSCOPE -> {
                         val x = event.values[0]
                         val y = event.values[1]
                         val z = event.values[2]
-                        state.berputar = sqrt(x * x + y * y + z * z) > Kesiapan.PUTARAN_MAKS
+                        val putar = sqrt(x * x + y * y + z * z) > Kesiapan.PUTARAN_MAKS
+                        if (Throttle.boleh(terakhirGyro, sekarang)) {
+                            terakhirGyro = sekarang
+                            state.berputar = putar
+                        }
                     }
 
-                    Sensor.TYPE_LIGHT -> state.lux = event.values[0]
+                    Sensor.TYPE_LIGHT -> {
+                        if (Throttle.boleh(terakhirLux, sekarang)) {
+                            terakhirLux = sekarang
+                            state.lux = event.values[0]
+                        }
+                    }
                 }
             }
 

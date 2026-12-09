@@ -21,6 +21,19 @@ data class HalamanPdf(val gambar: Bitmap, val baris: List<BarisOcr>)
 object PdfBuat {
     private var siap = false
 
+    /**
+     * Init ringan tanpa dokumen: ekstrak aset font di background sebelum
+     * simpan pertama. Idempoten, aman dipanggil dari thread mana pun.
+     */
+    fun prewarm(context: Context) {
+        if (siap) return
+        synchronized(this) {
+            if (siap) return
+            PDFBoxResourceLoader.init(context.applicationContext)
+            siap = true
+        }
+    }
+
     fun buat(
         context: Context,
         halaman: List<HalamanPdf>,
@@ -29,10 +42,7 @@ object PdfBuat {
         sorot: String? = null,
         kualitasJpeg: Int = 92,
     ) {
-        if (!siap) {
-            PDFBoxResourceLoader.init(context.applicationContext)
-            siap = true
-        }
+        prewarm(context.applicationContext)
 
         PDDocument().use { dokumen ->
             dokumen.documentInformation = PDDocumentInformation().apply {

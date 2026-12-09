@@ -1,7 +1,11 @@
 package com.zacky.docar.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,9 +18,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -71,7 +78,7 @@ fun TeksAksi(teks: String, aktifkan: Boolean = true, onClick: () -> Unit) {
     )
 }
 
-/** Satu aksi utama per layar. */
+/** Satu aksi utama per layar. Warna + skala dianimasikan supaya responsif. */
 @Composable
 fun TombolPrimer(
     teks: String,
@@ -79,12 +86,33 @@ fun TombolPrimer(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val interaksi = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val tertekan by interaksi.collectIsPressedAsState()
+    val warnaLatar by androidx.compose.animation.animateColorAsState(
+        targetValue = if (aktif) Aksen else Permukaan,
+        animationSpec = tween(150),
+        label = "primer_latar",
+    )
+    val skala by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (tertekan && aktif) 0.97f else 1f,
+        animationSpec = tween(120),
+        label = "primer_skala",
+    )
     Box(
         modifier = modifier
             .heightIn(min = 52.dp)
+            .graphicsLayer {
+                scaleX = skala
+                scaleY = skala
+            }
             .clip(RoundedCornerShape(R2))
-            .background(if (aktif) Aksen else Permukaan)
-            .clickable(enabled = aktif, onClick = onClick),
+            .background(warnaLatar)
+            .clickable(
+                interactionSource = interaksi,
+                indication = null,
+                enabled = aktif,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(

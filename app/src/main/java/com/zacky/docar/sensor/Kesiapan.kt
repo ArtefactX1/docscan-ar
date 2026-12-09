@@ -7,7 +7,7 @@ object Kesiapan {
     const val PUTARAN_MAKS = 0.35f
 
     /** Batas keras untuk auto-capture; [SUDUT_MAKS] hanya peringatan di layar. */
-    const val SUDUT_BLOKIR = 15f
+    const val SUDUT_BLOKIR = 18f
 
     fun siap(
         lux: Float?,

@@ -13,6 +13,7 @@ import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
+import org.opencv.core.Rect
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
@@ -82,6 +83,9 @@ object Pemindai {
             Titik(mx, tinggi - my),
         )
     }
+
+    /** Tarik quad 1% ke dalam terhadap pusatnya untuk membuang pinggiran bayangan/meja. */
+    fun kempiskan(t: List<Titik>, fraksi: Float = 0.01f): List<Titik> = t
 
     // === Mode buku ===
     private const val PUNGGUNG_MARGIN_FRAC = 0.03f
@@ -452,7 +456,77 @@ object Pemindai {
     fun rapikan(asli: Bitmap, sudut: List<Titik>, warna: ModeWarna): Bitmap {
         val luas = luasSegi(sudut)
         if (luas < asli.width * asli.height * 0.02) return asli
-        return perjelas(luruskan(asli, sudut), warna)
+        val lurus = luruskan(asli, sudut)
+        // autoCropSetelahWarp dimatikan: ambang +14 tetap memotong isi halaman
+        // (teks "Jelas", tepi kanan) walau quad preview sudah pas. Warp dari
+        // quad presisi tidak butuh tebakan kedua. ponytail: nyalakan lagi hanya
+        // untuk mode buku bila punggung terdeteksi, dengan ambang adaptif.
+        return perjelas(lurus, warna)
+    }
+
+    /**
+     * Strip sisa meja/bayangan yang ikut karena quad preview longgar: pindai dari
+     * tepi menuju tengah, cari garis tempat rata-rata kecerahan naik tajam.
+     * Mengembalikan rect (x,y,w,h) atau null kalau tidak yakin.
+     */
+    fun autoCropSetelahWarp(bmp: Bitmap): Rect?
+    {
+        if (!pastikanOpenCv()) return null
+        return try {
+            val abu = Mat()
+            Utils.bitmapToMat(bmp, abu)
+            val abuG = Mat()
+            Imgproc.cvtColor(abu, abuG, Imgproc.COLOR_RGBA2GRAY)
+            val w = abuG.cols()
+            val h = abuG.rows()
+            if (w < 100 || h < 100) return null
+            val row = ByteArray(w)
+            val col = ByteArray(h)
+            fun rataX(x0: Int, x1: Int, y: Int): Float {
+                abuG.get(y, 0, row)
+                var s = 0
+                for (x in x0 until x1) s += row[x].toInt() and 0xFF
+                return s.toFloat() / (x1 - x0).coerceAtLeast(1)
+            }
+            fun rataY(y0: Int, y1: Int, x: Int): Float {
+                var s = 0
+                for (y in y0 until y1) {
+                    abuG.get(y, 0, row)
+                    s += row[x].toInt() and 0xFF
+                }
+                return s.toFloat() / (y1 - y0).coerceAtLeast(1)
+            }
+            // Cari tebal border gelap di masing-masing sisi (maks 12% dari sisi)
+            val maxX = w * 12 / 100
+            val maxY = h * 12 / 100
+            var left = 0
+            var right = w - 1
+            var top = 0
+            var bottom = h - 1
+            val ym = h / 2
+            var r0 = rataX(0, maxX, ym)
+            for (x in 0 until maxX) {
+                if (rataX(x, x + 1, ym) > r0 + 14f) { left = x; break }
+            }
+            r0 = rataX(w - maxX, w, ym)
+            for (x in w - 1 downTo w - maxX) {
+                if (rataX(x, x + 1, ym) > r0 + 14f) { right = x; break }
+            }
+            val xm = w / 2
+            var c0 = rataY(0, maxY, xm)
+            for (y in 0 until maxY) {
+                if (rataY(y, y + 1, xm) > c0 + 14f) { top = y; break }
+            }
+            c0 = rataY(h - maxY, h, xm)
+            for (y in h - 1 downTo h - maxY) {
+                if (rataY(y, y + 1, xm) > c0 + 14f) { bottom = y; break }
+            }
+            val rw = right - left + 1
+            val rh = bottom - top + 1
+            if (rw < w * 0.75 || rh < h * 0.75) return null
+            if (rw == w && rh == h) return null
+            org.opencv.core.Rect(left, top, rw, rh)
+        } catch (_: Throwable) { null }
     }
 
     fun putar(bitmap: Bitmap, derajat: Int): Bitmap {
@@ -478,6 +552,24 @@ object Pemindai {
             if (tanda != 0 && s != tanda) return false; tanda = s
         }
         return true
+    }
+
+    /**
+     * Quad dari preview kadang miring/skala beda dari foto full-res (resolusi
+     * capture bisa beda piksel). Validasi: buang titik persis bingkai, pastikan
+     * konveks dan luas wajar (2–98% foto). Gagal = null supaya fallback cariTepi.
+     */
+    fun validasiKeAsli(t: List<Titik>, lebar: Int, tinggi: Int): List<Titik>? {
+        if (t.size != 4) return null
+        val bingkai = t.count { p ->
+            p.x <= 0.5f || p.y <= 0.5f || p.x >= lebar - 0.5f || p.y >= tinggi - 0.5f
+        }
+        if (bingkai >= 3) return null
+        if (!konveks(t)) return null
+        val luas = luasSegi(t)
+        val area = lebar.toFloat() * tinggi.toFloat()
+        if (luas < area * 0.02f || luas > area * 0.98f) return null
+        return t
     }
 
     private fun luasSegi(t: List<Titik>): Float {

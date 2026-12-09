@@ -52,20 +52,37 @@ object OcrEngine {
 
     /** Baris teks beserta kotak batasnya, dalam koordinat piksel bitmap masukan. */
     suspend fun baca(bitmap: Bitmap, bahasa: BahasaOcr = BahasaOcr.LATIN): List<BarisOcr> {
-        val hasil = klien(bahasa).process(InputImage.fromBitmap(bitmap, 0)).await()
-        return hasil.textBlocks
-            .flatMap { it.lines }
-            .mapNotNull { baris ->
-                val kotak = baris.boundingBox ?: return@mapNotNull null
-                if (baris.text.isBlank()) return@mapNotNull null
-                BarisOcr(
-                    teks = baris.text,
-                    kiri = kotak.left.toFloat(),
-                    atas = kotak.top.toFloat(),
-                    kanan = kotak.right.toFloat(),
-                    bawah = kotak.bottom.toFloat(),
-                )
-            }
+        val kerja = skalaOcr(bitmap)
+        try {
+            val hasil = klien(bahasa).process(InputImage.fromBitmap(kerja, 0)).await()
+            val sx = bitmap.width.toFloat() / kerja.width.toFloat()
+            val sy = bitmap.height.toFloat() / kerja.height.toFloat()
+            return hasil.textBlocks
+                .flatMap { it.lines }
+                .mapNotNull { baris ->
+                    val kotak = baris.boundingBox ?: return@mapNotNull null
+                    if (baris.text.isBlank()) return@mapNotNull null
+                    BarisOcr(
+                        teks = baris.text,
+                        kiri = kotak.left * sx,
+                        atas = kotak.top * sy,
+                        kanan = kotak.right * sx,
+                        bawah = kotak.bottom * sy,
+                    )
+                }
+        } finally {
+            if (kerja !== bitmap) kerja.recycle()
+        }
+    }
+
+    /**
+     * ML Kit akurat di ~1000-1600px; foto 4000px hanya menambah waktu tanpa
+     * menaikkan akurasi. Turunkan ke max 1600, kembalikan koordinat ke skala asli.
+     */
+    fun skalaOcr(bitmap: Bitmap, lebarMaks: Int = 1600): Bitmap {
+        if (bitmap.width <= lebarMaks) return bitmap
+        val tinggi = (lebarMaks.toFloat() * bitmap.height / bitmap.width).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, lebarMaks, tinggi, true)
     }
 
     /**

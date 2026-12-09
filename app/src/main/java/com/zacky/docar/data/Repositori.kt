@@ -125,6 +125,11 @@ class Repositori(private val context: Context, private val db: DokumenDb) {
         runCatching { pdfDari(id).delete() }
     }
 
+    /** Hapus banyak sekaligus; satu refresh daftar cukup untuk semuanya. */
+    suspend fun hapusBanyak(idList: List<Long>) {
+        idList.forEach { hapusDokumen(it) }
+    }
+
     fun pdfDari(dokumenId: Long): File = File(folderPdf, "dok_$dokumenId.pdf")
 
     /**

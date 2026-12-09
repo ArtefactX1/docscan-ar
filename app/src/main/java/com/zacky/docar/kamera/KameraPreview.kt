@@ -53,7 +53,7 @@ fun KameraPreview(
     senter: Boolean?,
     modeBuku: Boolean = false,
     sisiBuku: Int = 2,
-    onFoto: (File) -> Unit,
+    onFoto: (File, List<com.zacky.docar.gambar.Titik>?) -> Unit,
     onSegi: (SegiLayar?) -> Unit,
     onCahaya: (terang: Float, bayangan: Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
@@ -66,6 +66,7 @@ fun KameraPreview(
     val imageCapture = remember {
         ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(SELECTOR_4_3)
             .build()
     }
     // Preview dan analyzer wajib punya rasio sama; kalau beda, pemetaan quad ke
@@ -81,11 +82,16 @@ fun KameraPreview(
     val onSegiKini by rememberUpdatedState(onSegi)
     val onCahayaKini by rememberUpdatedState(onCahaya)
 
+    var segTerakhir by remember { mutableStateOf<List<com.zacky.docar.gambar.Titik>?>(null) }
+
     // Analis harus hidup selama sesi kamera. Kalau dibuat per frame, riwayat quad
     // (smoothing + penahan flicker) ikut ter-reset tiap frame dan tidak pernah aktif.
     val analis = remember {
         AnalisDokumen(
-            onSegi = { segi -> utama.execute { onSegiKini(segi) } },
+            onSegi = { segi ->
+                segTerakhir = segi?.titik?.takeIf { it.size == 4 }
+                utama.execute { onSegiKini(segi) }
+            },
             onCahaya = { terang, bayangan ->
                 utama.execute { onCahayaKini(terang, bayangan) }
             },
@@ -110,6 +116,7 @@ fun KameraPreview(
         if (sedangAmbil) return
         sedangAmbil = true
         val file = File(context.cacheDir, "scan_${System.currentTimeMillis()}.jpg")
+        val quadSaat = segTerakhir
         val opsi = ImageCapture.OutputFileOptions.Builder(file).build()
         imageCapture.takePicture(
             opsi,
@@ -117,7 +124,7 @@ fun KameraPreview(
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                     sedangAmbil = false
-                    onFoto(file)
+                    onFoto(file, quadSaat)
                 }
 
                 override fun onError(exception: ImageCaptureException) {

@@ -38,4 +38,27 @@ class CahayaTest {
     fun ukuran_tidak_cocok_tidak_melempar() {
         assertFalse(Cahaya.bayanganKiriKanan(ByteArray(5), 30, 10))
     }
+
+    @Test
+    fun subsample_sama_dengan_penuh_untuk_seragam() {
+        val y = ByteArray(200 * 100) { 150.toByte() }
+        assertEquals(Cahaya.rataRata(y), Cahaya.rataRata(y, 4), 0.01f)
+    }
+
+    @Test
+    fun subsample_tetap_temukan_bayangan_kiri() {
+        val lebar = 60
+        val tinggi = 40
+        val y = ByteArray(lebar * tinggi) { 200.toByte() }
+        for (baris in 0 until tinggi) {
+            for (x in 0 until lebar / 3) y[baris * lebar + x] = 20.toByte()
+        }
+        assertTrue(Cahaya.bayanganKiriKanan(y, lebar, tinggi, langkahBaris = 4))
+    }
+
+    @Test
+    fun subsample_tetap_tolak_seragam() {
+        val y = ByteArray(60 * 40) { 120.toByte() }
+        assertFalse(Cahaya.bayanganKiriKanan(y, 60, 40, langkahBaris = 4))
+    }
 }

@@ -1,11 +1,14 @@
 package com.zacky.docar.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -75,7 +80,7 @@ fun KameraScreen(
     modeBuku: Boolean,
     sisiBuku: Int,
     onModeSenter: (Int) -> Unit,
-    onFoto: (File) -> Unit,
+    onFoto: (File, List<com.zacky.docar.gambar.Titik>?) -> Unit,
     onArsip: () -> Unit,
     onKembali: () -> Unit,
 ) {
@@ -151,10 +156,11 @@ fun KameraScreen(
             senter = senter,
             modeBuku = modeBuku,
             sisiBuku = sisiBuku,
-            onFoto = { file ->
+            onFoto = { file, quadPreview ->
                 terkunci = true
+                val quad = quadPreview ?: segi?.titik
                 mesin.reset()
-                onFoto(file)
+                onFoto(file, quad)
             },
             onSegi = { hasil -> segi = hasil },
             onCahaya = { terang, adaBayangan ->
@@ -437,15 +443,48 @@ private fun SenterButton(senter: Boolean?, onClick: () -> Unit) {
 
 /**
  * Cincin di sekeliling shutter mengisi seiring frame stabil terkumpul, jadi
- * pengguna melihat progres tanpa membaca teks status.
+ * pengguna melihat progres tanpa membaca teks status. Skala tekan + centang
+ * sukses 300ms; kilat putih 320ms di KameraScreen dipertahankan.
  */
 @Composable
 private fun Shutter(terkunci: Boolean, progres: Float, onClick: () -> Unit) {
+    val interaksi = remember { MutableInteractionSource() }
+    val tertekan by interaksi.collectIsPressedAsState()
+    // Progres mentah dari MesinCapture berdenyut; animasikan supaya cincin mulus.
+    val progresHalus by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = progres.coerceIn(0f, 1f),
+        animationSpec = tween(150),
+        label = "shutter_progres",
+    )
+    val skala by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (tertekan) 0.9f else 1f,
+        animationSpec = tween(120),
+        label = "shutter_skala",
+    )
+    // Tampilkan centang sesaat setelah kunci (capture sukses), bukan lingkaran kosong.
+    var sukses by remember { mutableStateOf(false) }
+    LaunchedEffect(terkunci) {
+        if (terkunci) {
+            sukses = true
+            delay(300)
+            sukses = false
+        }
+    }
     Box(
         modifier = Modifier
             .size(78.dp)
+            .graphicsLayer {
+                scaleX = skala
+                scaleY = skala
+            }
             .clip(CircleShape)
-            .clickable(enabled = !terkunci, onClickLabel = "Ambil foto", onClick = onClick),
+            .clickable(
+                interactionSource = interaksi,
+                indication = null,
+                enabled = !terkunci,
+                onClickLabel = "Ambil foto",
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -456,11 +495,11 @@ private fun Shutter(terkunci: Boolean, progres: Float, onClick: () -> Unit) {
                 radius = r,
                 style = Stroke(width = t),
             )
-            if (progres > 0f) {
+            if (progresHalus > 0f && !terkunci) {
                 drawArc(
                     color = Siap,
                     startAngle = -90f,
-                    sweepAngle = 360f * progres.coerceIn(0f, 1f),
+                    sweepAngle = 360f * progresHalus,
                     useCenter = false,
                     topLeft = Offset(t, t),
                     size = androidx.compose.ui.geometry.Size(size.width - t * 2, size.height - t * 2),
@@ -474,8 +513,13 @@ private fun Shutter(terkunci: Boolean, progres: Float, onClick: () -> Unit) {
                 .clip(CircleShape)
                 .background(
                     if (terkunci) Color.White.copy(alpha = 0.35f) else Color.White
-                )
-        )
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (sukses) {
+                IkonGambar(Ikon.Centang, Latar, ukuran = 26.dp)
+            }
+        }
     }
 }
 
