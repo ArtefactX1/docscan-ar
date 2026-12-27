@@ -25,6 +25,7 @@ val TeksRedup = Color(0xFF8B8B90)
 val Aksen = Color(0xFFE7E9EC)
 val Siap = Color(0xFF3DDC97)
 val Peringatan = Color(0xFFF5A524)
+val Kertas = Color(0xFFF4F1EA)
 
 val R1 = 4.dp
 val R2 = 10.dp

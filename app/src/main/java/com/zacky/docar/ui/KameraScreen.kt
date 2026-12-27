@@ -43,6 +43,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.zacky.docar.kamera.KameraPreview
@@ -52,6 +55,7 @@ import com.zacky.docar.kamera.StatusCapture
 import com.zacky.docar.kamera.rememberKameraController
 import com.zacky.docar.sensor.Kesiapan
 import com.zacky.docar.sensor.ingatSensorKamera
+import com.zacky.docar.ui.theme.Aksen
 import com.zacky.docar.ui.theme.Angka
 import com.zacky.docar.ui.theme.Latar
 import com.zacky.docar.ui.theme.Peringatan
@@ -103,10 +107,6 @@ fun KameraScreen(
     LaunchedEffect(Unit) {
         while (true) {
             delay(100)
-            if (!autoCapture) {
-                status = StatusCapture.SEARCH
-                continue
-            }
             val siapSensor = Kesiapan.siap(
                 lux = luxKini,
                 terangFrame = terangKini,
@@ -124,6 +124,8 @@ fun KameraScreen(
     }
 
     val siap = status == StatusCapture.SIAP
+    // Status siap tetap dihitung untuk umpan balik manual; jepret otomatis hanya saat autoCapture.
+    val autoSiap = siap && autoCapture
     var terkunci by remember { mutableStateOf(false) }
     val senter = when (modeSenter) {
         1 -> true
@@ -151,7 +153,7 @@ fun KameraScreen(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         KameraPreview(
             controller = controller,
-            siap = siap,
+            siap = autoSiap,
             lux = sensor.lux,
             senter = senter,
             modeBuku = modeBuku,
@@ -202,7 +204,7 @@ fun KameraScreen(
                 diam = segi?.stabil == true,
             )
             Spacer(Modifier.height(S2))
-            Petunjuk(status = status, terkunci = terkunci, tersedia = sensor.tersedia)
+            Petunjuk(status = status, terkunci = terkunci, tersedia = sensor.tersedia, autoCapture = autoCapture)
             Spacer(Modifier.height(S4))
             KontrolBawah(
                 terkunci = terkunci,
@@ -309,7 +311,8 @@ private fun IkonAtas(ikon: Ikon, label: String, onClick: () -> Unit) {
         modifier = Modifier
             .size(48.dp)
             .clip(CircleShape)
-            .clickable(onClickLabel = label, onClick = onClick),
+            .clickable(onClickLabel = label, onClick = onClick)
+            .semantics { role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         IkonGambar(ikon, Color.White.copy(alpha = 0.9f))
@@ -353,7 +356,7 @@ private fun Telemetri(
     ) {
         bagian.forEachIndexed { i, (teks, baik) ->
             if (i > 0) {
-                Text("·", style = Angka, color = TeksRedup.copy(alpha = 0.5f))
+                Text("·", style = Angka, color = TeksRedup)
             }
             Text(
                 text = teks,
@@ -365,11 +368,11 @@ private fun Telemetri(
 }
 
 @Composable
-private fun Petunjuk(status: StatusCapture, terkunci: Boolean, tersedia: Boolean) {
+private fun Petunjuk(status: StatusCapture, terkunci: Boolean, tersedia: Boolean, autoCapture: Boolean) {
     val teks = when {
         terkunci -> "Terkunci"
         !tersedia -> "Akselerometer tidak tersedia — ambil manual"
-        status == StatusCapture.SIAP -> "Tahan diam — memotret"
+        status == StatusCapture.SIAP -> if (autoCapture) "Tahan diam — memotret" else "Siap — tekan tombol"
         status == StatusCapture.SEARCH -> "Arahkan ke kertas"
         status == StatusCapture.CLOSER -> "Dekatkan ke kertas"
         else -> "Tahan diam sebentar"
@@ -432,9 +435,10 @@ private fun SenterButton(senter: Boolean?, onClick: () -> Unit) {
             .size(48.dp)
             .clip(CircleShape)
             .background(
-                if (nyala) Color(0xFFE7E9EC) else if (redupHint) Peringatan.copy(alpha = 0.2f * alphaAnim) else Color.White.copy(alpha = 0.1f)
+                if (nyala) Aksen else if (redupHint) Peringatan.copy(alpha = 0.2f * alphaAnim) else Color.White.copy(alpha = 0.1f)
             )
-            .clickable(onClickLabel = "Mode senter", onClick = onClick),
+            .clickable(onClickLabel = "Mode senter", onClick = onClick)
+            .semantics { role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         IkonGambar(Ikon.Senter, warna, ukuran = 20.dp)
@@ -484,7 +488,8 @@ private fun Shutter(terkunci: Boolean, progres: Float, onClick: () -> Unit) {
                 enabled = !terkunci,
                 onClickLabel = "Ambil foto",
                 onClick = onClick,
-            ),
+            )
+            .semantics { role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {

@@ -108,14 +108,29 @@ object PdfBuat {
         }
     }
 
-    /** Font standar PDF hanya WinAnsi; ganti di luar 32..255. */
+    /**
+     * Font standar PDF hanya WinAnsi. Transliterasi aksen Latin (é→e) lewat NFD,
+     * peta beberapa simbol umum ke ASCII, sisanya (CJK/emoji) jadi spasi.
+     */
     private fun bersihkan(teks: String): String {
-        val sb = StringBuilder(teks.length)
+        val dasar = java.text.Normalizer.normalize(teks, java.text.Normalizer.Form.NFD)
+        val sb = StringBuilder(dasar.length)
         var ada = false
-        for (c in teks) {
-            val ok = c.code in 32..255
-            sb.append(if (ok) c else ' ')
-            if (ok && c != ' ') ada = true
+        for (c in dasar) {
+            // Buang diakritik hasil dekomposisi NFD (é → e + U+0301).
+            if (Character.getType(c) == Character.NON_SPACING_MARK.toInt()) continue
+            val ganti = when (c) {
+                '\u2018', '\u2019', '\u201A', '\u2032' -> '\''
+                '\u201C', '\u201D', '\u201E', '\u2033' -> '"'
+                '\u2013', '\u2014', '\u2212' -> '-'
+                '\u2026' -> '.'
+                '\u00A0', '\u2007', '\u202F' -> ' '
+                '\u20AC' -> 'E' // Euro tidak ada di Helvetica WinAnsi
+                else -> c
+            }
+            val ok = ganti.code in 32..255
+            sb.append(if (ok) ganti else ' ')
+            if (ok && ganti != ' ') ada = true
         }
         if (!ada) return ""
         return sb.toString().trim()

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -35,6 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.zacky.docar.ui.theme.Aksen
@@ -115,7 +119,7 @@ fun TentangScreen(
             Spacer(Modifier.height(S1))
             Text("Versi $versi · build $code", style = Angka, color = TeksRedup)
             Spacer(Modifier.height(S1))
-            Text("arm64-v8a · minSdk 26 · target 34", style = Angka, color = TeksRedup.copy(alpha = 0.6f))
+            Text("arm64-v8a · minSdk 26 · target 34", style = Angka, color = TeksRedup)
             Spacer(Modifier.height(S3))
             Text(
                 "Pemindai dokumen dengan panduan kerataan dan koreksi perspektif. Semua pemrosesan berjalan di perangkat — tidak ada gambar, teks, atau PDF yang dikirim ke server.",
@@ -137,14 +141,14 @@ fun TentangScreen(
                 BarisIkonTeks(Ikon.Berkas, "Penyimpanan", ukuranPenyimpanan)
                 androidx.compose.material3.HorizontalDivider(modifier = Modifier, thickness = 1.dp, color = Garis)
                 Row(
-                    Modifier.fillMaxWidth().clickable {
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
                         runCatching {
                             val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                                 data = Uri.parse("package:${ctx.packageName}")
                             }
                             ctx.startActivity(i)
                         }
-                    }.padding(horizontal = S4, vertical = S3),
+                    }.semantics { role = Role.Button }.padding(horizontal = S4, vertical = S3),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(S3),
                 ) {
@@ -160,8 +164,9 @@ fun TentangScreen(
             Spacer(Modifier.height(S5))
             BagianJudul("Kode sumber")
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(R2)).background(Permukaan)
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(R2)).background(Permukaan)
                     .clickable { runCatching { tautan.openUri(REPO) } }
+                    .semantics { role = Role.Button }
                     .padding(horizontal = S4, vertical = S3),
             ) {
                 Column {
@@ -174,7 +179,7 @@ fun TentangScreen(
             if (onBersihkanCache != null) {
                 Spacer(Modifier.height(S4))
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(R2)).background(Permukaan)
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(R2)).background(Permukaan)
                         .clickable {
                             if (!cacheHapus) {
                                 cacheHapus = true
@@ -184,7 +189,7 @@ fun TentangScreen(
                                 }
                                 cacheMsg = "Cache dibersihkan"
                             }
-                        }.padding(horizontal = S4, vertical = S3),
+                        }.semantics { role = Role.Button }.padding(horizontal = S4, vertical = S3),
                 ) {
                     Column {
                         Text(if (cacheMsg != null) cacheMsg!! else "Bersihkan cache (scan_ + sorot PDF)", style = MaterialTheme.typography.bodySmall, color = Teks)
@@ -196,8 +201,8 @@ fun TentangScreen(
             if (onBackup != null) {
                 Spacer(Modifier.height(S3))
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(R2)).background(Permukaan)
-                        .clickable { onBackup() }.padding(horizontal = S4, vertical = S3),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(R2)).background(Permukaan)
+                        .clickable { onBackup() }.semantics { role = Role.Button }.padding(horizontal = S4, vertical = S3),
                 ) {
                     Column {
                         Text("Backup DB zip (SAF)", style = MaterialTheme.typography.bodySmall, color = Teks)
@@ -207,7 +212,7 @@ fun TentangScreen(
             }
 
             Spacer(Modifier.height(S3))
-            Text("© 2025-2026 DocScan AR", style = MaterialTheme.typography.labelSmall, color = TeksRedup.copy(alpha = 0.5f))
+            Text("© 2025-2026 DocScan AR", style = MaterialTheme.typography.labelSmall, color = TeksRedup)
         }
     }
 }

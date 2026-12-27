@@ -1,6 +1,5 @@
 package com.zacky.docar.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,12 +25,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -46,6 +46,7 @@ import com.zacky.docar.data.Dokumen
 import com.zacky.docar.ui.theme.Aksen
 import com.zacky.docar.ui.theme.Angka
 import com.zacky.docar.ui.theme.Garis
+import com.zacky.docar.ui.theme.Kertas
 import com.zacky.docar.ui.theme.Latar
 import com.zacky.docar.ui.theme.Permukaan
 import com.zacky.docar.ui.theme.PermukaanNaik
@@ -59,6 +60,8 @@ import com.zacky.docar.ui.theme.S5
 import com.zacky.docar.ui.theme.S6
 import com.zacky.docar.ui.theme.Teks
 import com.zacky.docar.ui.theme.TeksRedup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -163,11 +166,19 @@ fun MenuScreen(
                 ) {
                     Text("Terbaru", style = MaterialTheme.typography.labelMedium, color = TeksRedup)
                     if (jumlahDokumen > 3) {
-                        Text(
-                            "Lihat semua",
-                            style = MaterialTheme.typography.labelSmall.copy(color = Aksen),
-                            modifier = Modifier.clickable(onClick = onArsip),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable(onClickLabel = "Lihat semua dokumen", onClick = onArsip)
+                                .semantics { role = Role.Button }
+                                .padding(start = S3),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            Text(
+                                "Lihat semua",
+                                style = MaterialTheme.typography.labelSmall.copy(color = Aksen),
+                            )
+                        }
                     }
                 }
             }
@@ -194,8 +205,8 @@ fun MenuScreen(
         item {
             Text(
                 text = "Tidak ada gambar yang dikirim ke server · semua pemrosesan di perangkat",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = TeksRedup.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.labelSmall,
+                color = TeksRedup,
                 modifier = Modifier.padding(bottom = S5),
             )
         }
@@ -217,7 +228,9 @@ private fun StatKartu(angka: String, label: String, modifier: Modifier = Modifie
 
 @Composable
 private fun BarisDokumenRingkas(d: Dokumen, onBuka: (Dokumen) -> Unit) {
-    val bmp = remember(d.thumb) { d.thumb?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } }
+    val bmp by produceState<ImageBitmap?>(initialValue = null, key1 = d.thumb) {
+        value = withContext(Dispatchers.IO) { muatThumb(d.thumb) }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -229,10 +242,11 @@ private fun BarisDokumenRingkas(d: Dokumen, onBuka: (Dokumen) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(width = 36.dp, height = 48.dp).clip(RoundedCornerShape(R1)).background(Color(0xFFF4F1EA)),
+            Modifier.size(width = 36.dp, height = 48.dp).clip(RoundedCornerShape(R1)).background(Kertas),
             contentAlignment = Alignment.Center,
         ) {
-            if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val g = bmp
+            if (g != null) Image(g, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         Column(Modifier.weight(1f)) {
             Text(d.nama, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = Teks, maxLines = 1, overflow = TextOverflow.Ellipsis)

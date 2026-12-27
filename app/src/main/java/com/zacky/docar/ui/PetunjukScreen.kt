@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zacky.docar.ui.theme.Aksen
@@ -48,6 +53,8 @@ import com.zacky.docar.ui.theme.S1
 import com.zacky.docar.ui.theme.S2
 import com.zacky.docar.ui.theme.S3
 import com.zacky.docar.ui.theme.S4
+import com.zacky.docar.ui.theme.Siap
+import com.zacky.docar.ui.theme.TeksRedup
 import com.zacky.docar.ui.theme.S5
 import com.zacky.docar.ui.theme.S6
 import com.zacky.docar.ui.theme.Siap
@@ -138,12 +145,12 @@ private fun IlustrasiLangkah(ilus: Ilus) {
     Canvas(Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(Permukaan)) {
         val s = size.minDimension
         val t = s * 0.05f
-        val hijau = Color(0xFF3DDC97)
+        val hijau = Siap
         when (ilus) {
             Ilus.ARah -> {
                 // kertas + frame
                 val p = Path().apply { moveTo(s*0.28f,s*0.20f); lineTo(s*0.76f,s*0.16f); lineTo(s*0.80f,s*0.78f); lineTo(s*0.24f,s*0.82f); close() }
-                drawPath(p, Color(0xFFEDEFF2))
+                drawPath(p, Aksen)
                 drawRoundRect(Color.White.copy(0.06f), Offset.Zero, size, CornerRadius(s*0.22f), style = Stroke(1.dp.toPx()))
                 // frame hijau
                 val q = s * 0.24f; val r = s * 0.76f; val l = s*0.14f
@@ -163,19 +170,19 @@ private fun IlustrasiLangkah(ilus: Ilus) {
             }
             Ilus.Sudut -> {
                 val qq = s*0.28f; val rr = s*0.72f
-                drawRoundRect(Color(0xFFEDEFF2), Offset(qq,qq), Size(rr-qq,rr-qq), CornerRadius(s*0.04f))
+                drawRoundRect(Aksen, Offset(qq,qq), Size(rr-qq,rr-qq), CornerRadius(s*0.04f))
                 listOf(Offset(qq,qq), Offset(rr,qq), Offset(rr,rr), Offset(qq,rr)).forEach { c -> drawCircle(hijau, s*0.06f, c) }
             }
             Ilus.Mode -> {
                 // 3 strip abu/biner/linear
-                drawRoundRect(Color(0xFF8B8B90), Offset(s*0.15f,s*0.20f), Size(s*0.70f,s*0.12f), CornerRadius(s*0.03f))
+                drawRoundRect(TeksRedup, Offset(s*0.15f,s*0.20f), Size(s*0.70f,s*0.12f), CornerRadius(s*0.03f))
                 drawRoundRect(Color.White, Offset(s*0.15f,s*0.38f), Size(s*0.70f,s*0.12f), CornerRadius(s*0.03f))
                 drawRoundRect(Color.Black, Offset(s*0.15f,s*0.56f), Size(s*0.70f,s*0.12f), CornerRadius(s*0.03f))
                 drawLine(hijau, Offset(s*0.15f,s*0.74f), Offset(s*0.85f,s*0.74f), t, StrokeCap.Round)
             }
             Ilus.Simpan -> {
-                drawRoundRect(Color(0xFFEDEFF2), Offset(s*0.20f,s*0.18f), Size(s*0.60f,s*0.42f), CornerRadius(s*0.05f))
-                drawRoundRect(Color(0xFFEDEFF2).copy(0.7f), Offset(s*0.20f,s*0.45f), Size(s*0.60f,s*0.42f), CornerRadius(s*0.05f))
+                drawRoundRect(Aksen, Offset(s*0.20f,s*0.18f), Size(s*0.60f,s*0.42f), CornerRadius(s*0.05f))
+                drawRoundRect(Aksen.copy(0.7f), Offset(s*0.20f,s*0.45f), Size(s*0.60f,s*0.42f), CornerRadius(s*0.05f))
                 drawCircle(hijau, s*0.09f, Offset(s*0.72f,s*0.74f))
             }
         }
@@ -185,9 +192,10 @@ private fun IlustrasiLangkah(ilus: Ilus) {
 @Composable
 private fun FaqBaris(f: Faq, buka: Boolean, onToggle: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
             .background(if (buka) Color.White.copy(alpha = 0.03f) else Color.Transparent)
             .clickable(onClick = onToggle)
+            .semantics { role = Role.Button; stateDescription = if (buka) "Terbuka" else "Tertutup" }
             .padding(horizontal = S4, vertical = S3),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

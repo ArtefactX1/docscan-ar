@@ -155,7 +155,7 @@ fun PengaturanScreen(
                         PilihanSegmen("Tengah", sisiBuku == 2, { onSisiBuku(2) }, Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(S1))
-                    Text("Deteksi punggung buku → pisah otomatis. Tengah = crop tengah saja untuk menghilangkan bayangan lipatan.", style = MaterialTheme.typography.labelSmall, color = TeksRedup.copy(0.7f))
+                    Text("Deteksi punggung buku → pisah otomatis. Tengah = crop tengah saja untuk menghilangkan bayangan lipatan.", style = MaterialTheme.typography.labelSmall, color = TeksRedup)
                 }
             }
 
@@ -197,4 +197,4 @@ private fun Grup(judul: String, ikon: Ikon, isi: @Composable () -> Unit) {
 }
 
 @Composable private fun JudulKecil(t: String) { Text(t, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp), color = Teks) }
-@Composable private fun TeksKecil(t: String) { Spacer(Modifier.height(S1)); Text(t, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = TeksRedup) }
+@Composable private fun TeksKecil(t: String) { Spacer(Modifier.height(S1)); Text(t, style = MaterialTheme.typography.bodySmall, color = TeksRedup) }

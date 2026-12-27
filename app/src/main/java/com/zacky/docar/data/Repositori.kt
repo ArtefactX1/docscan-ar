@@ -90,8 +90,9 @@ class Repositori(private val context: Context, private val db: DokumenDb) {
 
         val kecil = Pemindai.kecilkan(bitmap, 480)
         var bestIdx = 0; var bestLen = len0
-        // Hanya 90 dan 270 yang umum miring; 180 jarang, skip hemat.
-        for (rot in listOf(1, 3)) {
+        // 90/270 dulu; 180 hanya jika teks tetap tipis (foto terbalik).
+        for (rot in listOf(1, 3, 2)) {
+            if (rot == 2 && bestLen >= 30) break
             val putar = Pemindai.putar(kecil, rot * 90)
             val l = OcrEngine.baca(putar, bahasa).sumOf { it.teks.length }
             if (l > bestLen) { bestLen = l; bestIdx = rot }
@@ -167,7 +168,12 @@ class Repositori(private val context: Context, private val db: DokumenDb) {
         val dok = dokumenById(dokumenId)
         val daftar = db.halaman(dokumenId)
         val header = "Dokumen: ${dok?.nama ?: "—"}\nHalaman: ${daftar.size}\nTanggal: ${java.text.SimpleDateFormat("d MMM yyyy HH:mm", java.util.Locale("id","ID")).format(java.util.Date(dok?.dibuat ?: System.currentTimeMillis()))}\n\n"
-        val isi = daftar.joinToString("\n\n--- Halaman ${daftar.size} ---\n\n") { it.teks.ifBlank { "(tanpa teks)" } }
+        val isi = buildString {
+            daftar.forEachIndexed { i, h ->
+                if (i > 0) append("\n\n--- Halaman ${i + 1} ---\n\n")
+                append(h.teks.ifBlank { "(tanpa teks)" })
+            }
+        }
         return header + isi
     }
 
@@ -182,9 +188,19 @@ class Repositori(private val context: Context, private val db: DokumenDb) {
                 dbFile.inputStream().use { it.copyTo(zos) }
                 zos.closeEntry()
             }
+            // halaman (gambar + thumb) ikut agar backup tidak yatim
+            var jumlahGambar = 0
+            folderHalaman.listFiles()?.forEach { f ->
+                if (f.isFile) {
+                    zos.putNextEntry(java.util.zip.ZipEntry("halaman/${f.name}"))
+                    f.inputStream().use { it.copyTo(zos) }
+                    zos.closeEntry()
+                    jumlahGambar++
+                }
+            }
             // manifest
             zos.putNextEntry(java.util.zip.ZipEntry("manifest.txt"))
-            zos.write("DocScan AR backup ${java.util.Date()}\nDokumen: ${db.dokumen().size}\n".toByteArray())
+            zos.write("DocScan AR backup ${java.util.Date()}\nDokumen: ${db.dokumen().size}\nGambar: $jumlahGambar\n".toByteArray())
             zos.closeEntry()
             zos.finish()
         } != null

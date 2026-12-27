@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -54,6 +56,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +70,7 @@ import com.zacky.docar.ui.theme.Aksen
 import com.zacky.docar.ui.theme.Latar
 import com.zacky.docar.ui.theme.Peringatan
 import com.zacky.docar.ui.theme.Permukaan
+import com.zacky.docar.ui.theme.PermukaanNaik
 import com.zacky.docar.ui.theme.R1
 import com.zacky.docar.ui.theme.R2
 import com.zacky.docar.ui.theme.S1
@@ -137,8 +141,17 @@ fun ProsesScreen(
         Spacer(Modifier.height(S5))
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(S2)) {
             Text("Memproses", style = MaterialTheme.typography.headlineMedium, color = Teks, modifier = Modifier.weight(1f))
-            Text("Batal", style = MaterialTheme.typography.labelMedium, color = TeksRedup, modifier = Modifier
-                .clip(RoundedCornerShape(R2)).clickable { onBatal() }.padding(horizontal = 12.dp, vertical = 8.dp))
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(R2))
+                    .clickable(onClickLabel = "Batal memproses") { onBatal() }
+                    .semantics { role = Role.Button }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Batal", style = MaterialTheme.typography.labelMedium, color = TeksRedup)
+            }
         }
         Spacer(Modifier.height(S2))
         Text(
@@ -153,7 +166,7 @@ fun ProsesScreen(
                 .fillMaxWidth()
                 .aspectRatio(210f / 297f)
                 .clip(RoundedCornerShape(R2))
-                .background(Color(0xFF1C1C1F)),
+                .background(PermukaanNaik),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -216,7 +229,7 @@ fun ProsesScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HasilScreen(
     asli: Bitmap,
@@ -245,6 +258,7 @@ fun HasilScreen(
     var memproses by remember { mutableStateOf(false) }
     var sheetMode by remember { mutableStateOf(false) }
     var sisiAktif by remember { mutableIntStateOf(sisiBuku) }
+    var punggungAda by remember { mutableStateOf<Boolean?>(null) }
 
     // Undo stack sudut: simpan max 10 history agar bisa kembali.
     val riwayatSudut = remember { androidx.compose.runtime.mutableStateListOf<List<Titik>>() }
@@ -253,27 +267,42 @@ fun HasilScreen(
         riwayatSudut.add(s)
     }
 
+    // Cache hasil luruskan per sudut; ganti warna/sisi cukup perjelas ulang.
+    var dasar by remember { mutableStateOf<Pair<List<Titik>, Bitmap?>?>(null) }
+    LaunchedEffect(sudut) {
+        val baru = withContext(Dispatchers.Default) { Pemindai.luruskanSaja(asli, sudut) }
+        val lama = dasar?.second
+        if (lama != null && lama !== asli && lama !== baru) lama.recycle()
+        dasar = sudut to baru
+    }
+
     // Quad buku konsisten: crop di A4 lalu remap ke koordinat asli agar editor sudut tidak meleset.
     var sudutEfektif by remember { mutableStateOf(sudutAwal) }
     LaunchedEffect(sudutAwal) { sudutEfektif = sudutAwal }
-    LaunchedEffect(sudut, warna, sisiAktif, modeBuku) {
+    LaunchedEffect(sudut, warna, sisiAktif, modeBuku, dasar) {
+        val info = dasar ?: return@LaunchedEffect
+        if (info.first != sudut) return@LaunchedEffect
         memproses = true
         val prev = hasil
         val keluaran = withContext(Dispatchers.Default) {
-            val base = Pemindai.rapikan(asli, sudut, warna)
-            if (!modeBuku) return@withContext base to sudut
+            val dasarLurus = info.second
+            val base = if (dasarLurus == null) asli else Pemindai.perjelas(dasarLurus, warna)
+            if (!modeBuku) return@withContext Triple(base, sudut, false)
             val spine = Pemindai.deteksiPunggung(base)
             val cropped = Pemindai.potongSisiBuku(base, spine, sisiAktif)
             val quadA4 = Pemindai.quadCropSisiBuku(base.width, base.height, spine, sisiAktif)
             val sudutBaru = Pemindai.remapKeAsli(quadA4, sudut, base.width, base.height)
-            // base 8MB tidak perlu lagi setelah dipotong
-            if (cropped !== base) base.recycle()
-            cropped to sudutBaru
+            // base 8MB tidak perlu lagi setelah dipotong (jangan recycle foto asli)
+            if (cropped !== base && base !== asli) base.recycle()
+            Triple(cropped, sudutBaru, spine != null)
         }
         // recycle hasil sebelumnya kalau berganti warna/sisi
         if (prev != null && prev !== keluaran.first && prev !== asli) prev.recycle()
         hasil = keluaran.first
-        if (modeBuku) sudutEfektif = keluaran.second
+        if (modeBuku) {
+            sudutEfektif = keluaran.second
+            punggungAda = keluaran.third
+        }
         memproses = false
     }
 
@@ -371,7 +400,10 @@ fun HasilScreen(
                 color = TeksRedup,
             )
             Spacer(Modifier.height(S1))
-            Row(horizontalArrangement = Arrangement.spacedBy(S4)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(S4),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
                 // Saran deteksi bisa menunjuk halaman lain (buku terbuka).
                 // bedaBesar = saran jauh dari quad aktif -> tampilkan titik penanda.
                 val bedaBesar = ditemukan
@@ -382,29 +414,32 @@ fun HasilScreen(
                     teks = if (bedaBesar) "Auto-detect \u2022" else "Auto-detect",
                     aktifkan = ditemukan != null,
                 ) {
-                    ditemukan?.let { pushSudut(sudut); sudut = it; saranUsang = true }
+                    ditemukan?.let { pushSudut(sudut); sudut = it; sudutEfektif = it; saranUsang = true }
                 }
                 TeksAksi("Ulangi deteksi", aktifkan = saranUsang) {
                     ditemukan?.let {
                         pushSudut(sudut)
                         sudut = it
+                        sudutEfektif = it
                         saranUsang = false
                     }
                 }
                 TeksAksi("Seluruh foto") {
                     pushSudut(sudut)
-                    sudut = listOf(
+                    val semua = listOf(
                         Titik(0f, 0f),
                         Titik(asli.width.toFloat(), 0f),
                         Titik(asli.width.toFloat(), asli.height.toFloat()),
                         Titik(0f, asli.height.toFloat()),
                     )
+                    sudut = semua
+                    sudutEfektif = semua
                     saranUsang = true
                 }
                 if (riwayatSudut.isNotEmpty()) {
                     TeksAksi("Undo", aktifkan = true) {
                         val prev = riwayatSudut.removeLastOrNull()
-                        if (prev != null) sudut = prev
+                        if (prev != null) { sudut = prev; sudutEfektif = prev }
                     }
                 }
             }
@@ -418,16 +453,25 @@ fun HasilScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(R2))
                             .background(if (aktif) Aksen else Permukaan)
                             .border(1.dp, if (aktif) Aksen else Garis, RoundedCornerShape(R2))
-                            .clickable { sisiAktif = idx },
+                            .clickable(onClickLabel = lbl) { sisiAktif = idx }
+                            .semantics { role = Role.Button; selected = aktif },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(lbl, style = MaterialTheme.typography.labelSmall, color = if (aktif) Latar else Teks)
                     }
                 }
+            }
+            if (sisiAktif != 2 && punggungAda == false) {
+                Spacer(Modifier.height(S1))
+                Text(
+                    "Punggung tidak terdeteksi — potong tengah dipakai",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Peringatan,
+                )
             }
         }
 
@@ -526,6 +570,7 @@ private fun TombolMode(warna: ModeWarna, onClick: () -> Unit) {
             .clip(RoundedCornerShape(R2))
             .background(Permukaan)
             .clickable(onClickLabel = "Pilih mode", onClick = onClick)
+            .semantics { role = Role.Button }
             .padding(horizontal = S3),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(S1),
@@ -545,7 +590,8 @@ private fun BarisMode(label: String, aktif: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics { role = Role.Button; selected = aktif },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -615,7 +661,7 @@ private fun SudutEditor(
 
         for (i in titik.indices) {
             drawLine(
-                color = Color(0xFF3DDC97),
+                color = Siap,
                 start = titik[i],
                 end = titik[(i + 1) % titik.size],
                 strokeWidth = 2.dp.toPx(),
@@ -623,9 +669,9 @@ private fun SudutEditor(
         }
 
         titik.forEach { p ->
-            drawCircle(Color(0xFF0A0A0B), radiusTitik + 3.dp.toPx(), p)
-            drawCircle(Color(0xFF3DDC97), radiusTitik, p)
-            drawCircle(Color(0xFF0A0A0B), radiusTitik * 0.35f, p)
+            drawCircle(Latar, radiusTitik + 3.dp.toPx(), p)
+            drawCircle(Siap, radiusTitik, p)
+            drawCircle(Latar, radiusTitik * 0.35f, p)
         }
 
         val aktif = seret
@@ -646,7 +692,7 @@ private fun SudutEditor(
             right = kacaKiri + ukuranKaca,
             bottom = kacaAtas + ukuranKaca,
         ) {
-            drawRect(Color(0xFF141416), Offset(kacaKiri, kacaAtas), Size(ukuranKaca, ukuranKaca))
+            drawRect(Permukaan, Offset(kacaKiri, kacaAtas), Size(ukuranKaca, ukuranKaca))
 
             // Bidang sumber: lebar kaca dibagi pembesaran, diubah ke koordinat bitmap.
             val sisiSumber = (ukuranKaca / (pembesaran * skala)).toInt().coerceAtLeast(1)
@@ -665,7 +711,7 @@ private fun SudutEditor(
         }
 
         drawRect(
-            color = Color(0xFF3DDC97),
+            color = Siap,
             topLeft = Offset(kacaKiri, kacaAtas),
             size = Size(ukuranKaca, ukuranKaca),
             style = Stroke(width = 2.dp.toPx()),
@@ -674,13 +720,13 @@ private fun SudutEditor(
         // Garis bidik di tengah kaca.
         val setengahKaca = ukuranKaca * 0.18f
         drawLine(
-            color = Color(0xFF3DDC97).copy(alpha = 0.8f),
+            color = Siap.copy(alpha = 0.8f),
             start = Offset(pusatKaca.x - setengahKaca, pusatKaca.y),
             end = Offset(pusatKaca.x + setengahKaca, pusatKaca.y),
             strokeWidth = 1.dp.toPx(),
         )
         drawLine(
-            color = Color(0xFF3DDC97).copy(alpha = 0.8f),
+            color = Siap.copy(alpha = 0.8f),
             start = Offset(pusatKaca.x, pusatKaca.y - setengahKaca),
             end = Offset(pusatKaca.x, pusatKaca.y + setengahKaca),
             strokeWidth = 1.dp.toPx(),
@@ -688,7 +734,7 @@ private fun SudutEditor(
 
         // Pena tipis yang menghubungkan titik aktif ke kaca.
         drawLine(
-            color = Color(0xFF3DDC97).copy(alpha = 0.35f),
+            color = Siap.copy(alpha = 0.35f),
             start = fokus,
             end = pusatKaca,
             strokeWidth = 1.dp.toPx(),

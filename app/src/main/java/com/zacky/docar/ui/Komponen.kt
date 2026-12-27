@@ -1,8 +1,11 @@
 package com.zacky.docar.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -27,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -69,7 +73,7 @@ fun TeksAksi(teks: String, aktifkan: Boolean = true, onClick: () -> Unit) {
     Text(
         text = teks,
         style = MaterialTheme.typography.labelMedium,
-        color = if (aktifkan) Aksen else TeksRedup.copy(alpha = 0.4f),
+        color = if (aktifkan) Aksen else TeksRedup,
         modifier = Modifier
             .heightIn(min = 48.dp)
             .clickable(enabled = aktifkan, onClickLabel = teks, onClick = onClick)
@@ -112,7 +116,8 @@ fun TombolPrimer(
                 indication = null,
                 enabled = aktif,
                 onClick = onClick,
-            ),
+            )
+            .semantics { role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -130,14 +135,15 @@ fun PilihanSegmen(
     aktif: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tinggi: Dp = 44.dp,
+    tinggi: Dp = 48.dp,
 ) {
     Box(
         modifier = modifier
             .heightIn(min = tinggi)
             .clip(RoundedCornerShape(R2))
             .background(if (aktif) Aksen else Permukaan)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics { role = Role.Button; selected = aktif },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -146,6 +152,23 @@ fun PilihanSegmen(
             color = if (aktif) Latar else Teks,
         )
     }
+}
+
+/** Decode thumbnail dengan inSampleSize agar tidak memuat gambar penuh di main thread. */
+fun muatThumb(path: String?, target: Int = 240): ImageBitmap? {
+    if (path.isNullOrBlank()) return null
+    return runCatching {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, o)
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null
+        var s = 1
+        while (o.outWidth / s > target || o.outHeight / s > target) s *= 2
+        val bmp = BitmapFactory.decodeFile(
+            path,
+            BitmapFactory.Options().apply { inSampleSize = s },
+        ) ?: return null
+        bmp.asImageBitmap()
+    }.getOrNull()
 }
 
 /** Baris pengaturan: label di kiri, nilai di kanan. */

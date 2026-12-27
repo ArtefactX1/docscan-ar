@@ -2,7 +2,6 @@
 
 package com.zacky.docar.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,7 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,10 +56,12 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import com.zacky.docar.data.Dokumen
 import com.zacky.docar.ui.theme.Aksen
+import com.zacky.docar.ui.theme.Kertas
 import com.zacky.docar.ui.theme.Latar
 import com.zacky.docar.ui.theme.Permukaan
 import com.zacky.docar.ui.theme.Teks
@@ -77,7 +78,9 @@ import com.zacky.docar.ui.theme.Garis
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ArsipScreen(
@@ -308,8 +311,8 @@ private fun BarisDokumen(
     onBuka: (Dokumen) -> Unit,
     onPilihLama: () -> Unit,
 ) {
-    val gambar = remember(dokumen.thumb) {
-        dokumen.thumb?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() }
+    val gambar by produceState<ImageBitmap?>(initialValue = null, key1 = dokumen.thumb) {
+        value = withContext(Dispatchers.IO) { muatThumb(dokumen.thumb) }
     }
 
     Row(
@@ -345,12 +348,13 @@ private fun BarisDokumen(
             modifier = Modifier
                 .size(width = 44.dp, height = 58.dp)
                 .clip(RoundedCornerShape(R1))
-                .background(Color(0xFFF4F1EA)),
+                .background(Kertas),
             contentAlignment = Alignment.Center,
         ) {
-            if (gambar != null) {
+            val g = gambar
+            if (g != null) {
                 Image(
-                    bitmap = gambar,
+                    bitmap = g,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

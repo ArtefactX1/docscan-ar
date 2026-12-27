@@ -1,6 +1,5 @@
 package com.zacky.docar.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,13 +29,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -48,8 +48,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import com.zacky.docar.data.Dokumen
 import com.zacky.docar.data.Halaman
+import com.zacky.docar.ui.theme.Kertas
 import com.zacky.docar.ui.theme.Latar
 import com.zacky.docar.ui.theme.Permukaan
 import com.zacky.docar.ui.theme.Peringatan
@@ -62,6 +64,8 @@ import com.zacky.docar.ui.theme.S2
 import com.zacky.docar.ui.theme.S3
 import com.zacky.docar.ui.theme.S4
 import com.zacky.docar.ui.theme.S5
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DokumenScreen(
@@ -186,8 +190,8 @@ private fun BarisHalaman(
     onHapus: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    val gambar = remember(halaman.thumb) {
-        BitmapFactory.decodeFile(halaman.thumb)?.asImageBitmap()
+    val gambar by produceState<ImageBitmap?>(initialValue = null, key1 = halaman.thumb) {
+        value = withContext(Dispatchers.IO) { muatThumb(halaman.thumb) }
     }
 
     Row(
@@ -195,7 +199,8 @@ private fun BarisHalaman(
             .fillMaxWidth()
             .clip(RoundedCornerShape(R2))
             .background(Permukaan)
-            .combinedClickable(onClick = {}, onLongClick = onLongPress)
+            .combinedClickable(onClickLabel = "Pratinjau halaman $nomor", onClick = onLongPress, onLongClick = onLongPress)
+            .semantics { role = Role.Button }
             .padding(S3),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -204,18 +209,19 @@ private fun BarisHalaman(
             text = "$nomor",
             style = MaterialTheme.typography.labelMedium,
             color = TeksRedup,
-            modifier = Modifier.size(width = 18.dp, height = 18.dp),
+            modifier = Modifier.widthIn(min = 18.dp),
         )
 
         Box(
             modifier = Modifier
                 .size(width = 44.dp, height = 58.dp)
                 .clip(RoundedCornerShape(R1))
-                .background(Color(0xFFF4F1EA)),
+                .background(Kertas),
         ) {
-            if (gambar != null) {
+            val g = gambar
+            if (g != null) {
                 Image(
-                    bitmap = gambar,
+                    bitmap = g,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -242,18 +248,19 @@ private fun BarisHalaman(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PratinjauHalaman(halaman: Halaman, onDismiss: () -> Unit) {
-    val bmp = remember(halaman.thumb) {
-        BitmapFactory.decodeFile(halaman.thumb)?.asImageBitmap()
+    val bmp by produceState<ImageBitmap?>(initialValue = null, key1 = halaman.gambar) {
+        value = withContext(Dispatchers.IO) { muatThumb(halaman.gambar, target = 1200) }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Latar) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = S4).padding(bottom = S5),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (bmp != null) {
+            val p = bmp
+            if (p != null) {
                 Image(
-                    bitmap = bmp,
-                    contentDescription = null,
+                    bitmap = p,
+                    contentDescription = "Pratinjau halaman",
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(R2)),
                     contentScale = ContentScale.FillWidth,
                 )
@@ -277,7 +284,7 @@ private fun IkonBaris(
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(enabled = aktif, onClickLabel = label, onClick = onClick)
             .semantics { role = Role.Button },

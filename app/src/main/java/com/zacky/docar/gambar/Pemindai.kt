@@ -259,6 +259,8 @@ object Pemindai {
         var tegas: Mat? = null
         var longgar: Mat? = null
         var tepi: Mat? = null
+        var hierarki: Mat? = null
+        val kontur = ArrayList<MatOfPoint>()
         return try {
             halus = Mat()
             Imgproc.GaussianBlur(abu, halus, Size(5.0, 5.0), 0.0)
@@ -272,12 +274,13 @@ object Pemindai {
             Imgproc.dilate(tepi, tepi, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0)))
             val peta = ByteArray(lebar * tinggi); tepi.get(0, 0, peta)
             val kandidat = LinkedHashMap<String, List<Titik>>()
-            val kontur = ArrayList<MatOfPoint>()
-            Imgproc.findContours(tepi, kontur, Mat(), Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE)
+            hierarki = Mat()
+            Imgproc.findContours(tepi, kontur, hierarki, Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE)
             for (k in kontur) {
                 val luas = Imgproc.contourArea(k)
                 if (luas <= luasMin) continue
-                val keliling = Imgproc.arcLength(MatOfPoint2f(*k.toArray()), true)
+                val kontur2f = MatOfPoint2f(*k.toArray())
+                val keliling = try { Imgproc.arcLength(kontur2f, true) } finally { kontur2f.release() }
                 val segi = cariSegiEmpat(k, keliling, halus) ?: continue
                 if (!kertasSah(segi, luas, lebar, tinggi, peta, luasMin, luasMaks)) continue
                 kandidat[kunci(segi)] = segi
@@ -286,6 +289,8 @@ object Pemindai {
                 .forEach { kandidat[kunci(it.second)] = it.second }
             kandidat.values.sortedByDescending { Stabilkan.luas(it) }.take(maks)
         } finally {
+            kontur.forEach { runCatching { it.release() } }
+            hierarki?.release()
             halus?.release(); tegas?.release(); longgar?.release(); tepi?.release()
         }
     }
@@ -295,22 +300,27 @@ object Pemindai {
     ): List<Pair<Double, List<Titik>>> {
         var biner: Mat? = null
         var bidang: Mat? = null
+        var hierarki: Mat? = null
+        val kontur = ArrayList<MatOfPoint>()
         return try {
             biner = Mat()
             Imgproc.threshold(halus, biner, 0.0, 255.0, Imgproc.THRESH_BINARY + Imgproc.THRESH_OTSU)
             bidang = Mat()
             Imgproc.morphologyEx(biner, bidang, Imgproc.MORPH_CLOSE, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(9.0, 9.0)))
-            val kontur = ArrayList<MatOfPoint>()
-            Imgproc.findContours(bidang, kontur, Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+            hierarki = Mat()
+            Imgproc.findContours(bidang, kontur, hierarki, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
             kontur.mapNotNull { k ->
                 val luas = Imgproc.contourArea(k)
                 if (luas <= luasMin) return@mapNotNull null
-                val keliling = Imgproc.arcLength(MatOfPoint2f(*k.toArray()), true)
+                val kontur2f = MatOfPoint2f(*k.toArray())
+                val keliling = try { Imgproc.arcLength(kontur2f, true) } finally { kontur2f.release() }
                 val segi = cariSegiEmpat(k, keliling, halus) ?: kotakDari(k, lebar, tinggi) ?: return@mapNotNull null
                 if (!kertasSah(segi, luas, lebar, tinggi, peta, luasMin, luasMaks)) return@mapNotNull null
                 luas to segi
             }
         } finally {
+            kontur.forEach { runCatching { it.release() } }
+            hierarki?.release()
             biner?.release(); bidang?.release()
         }
     }
@@ -358,16 +368,23 @@ object Pemindai {
     }
 
     private fun cariSegiEmpat(kontur: MatOfPoint, keliling: Double, abu: Mat): List<Titik>? {
-        for (eps in EPSILON) {
-            val perkiraan = MatOfPoint2f()
-            Imgproc.approxPolyDP(MatOfPoint2f(*kontur.toArray()), perkiraan, eps * keliling, true)
-            if (perkiraan.total() != 4L) continue
-            val segi = MatOfPoint(*perkiraan.toArray())
-            if (!Imgproc.isContourConvex(segi)) continue
-            val urut = UrutSudut.urut(segi.toList().map { Titik(it.x.toFloat(), it.y.toFloat()) })
-            if (!Stabilkan.sah(urut, abu.cols().toFloat(), abu.rows().toFloat())) continue
-            return urut
-        }
+        val sumber = MatOfPoint2f(*kontur.toArray())
+        try {
+            for (eps in EPSILON) {
+                val perkiraan = MatOfPoint2f()
+                try {
+                    Imgproc.approxPolyDP(sumber, perkiraan, eps * keliling, true)
+                    if (perkiraan.total() != 4L) continue
+                    val segi = MatOfPoint(*perkiraan.toArray())
+                    try {
+                        if (!Imgproc.isContourConvex(segi)) continue
+                    } finally { segi.release() }
+                    val urut = UrutSudut.urut(perkiraan.toArray().map { Titik(it.x.toFloat(), it.y.toFloat()) })
+                    if (!Stabilkan.sah(urut, abu.cols().toFloat(), abu.rows().toFloat())) continue
+                    return urut
+                } finally { perkiraan.release() }
+            }
+        } finally { sumber.release() }
         return null
     }
 
@@ -453,15 +470,16 @@ object Pemindai {
         }
     }
 
-    fun rapikan(asli: Bitmap, sudut: List<Titik>, warna: ModeWarna): Bitmap {
+    /** Null jika quad terlalu kecil (pakai foto asli tanpa warp). */
+    fun luruskanSaja(asli: Bitmap, sudut: List<Titik>): Bitmap? {
         val luas = luasSegi(sudut)
-        if (luas < asli.width * asli.height * 0.02) return asli
-        val lurus = luruskan(asli, sudut)
-        // autoCropSetelahWarp dimatikan: ambang +14 tetap memotong isi halaman
-        // (teks "Jelas", tepi kanan) walau quad preview sudah pas. Warp dari
-        // quad presisi tidak butuh tebakan kedua. ponytail: nyalakan lagi hanya
-        // untuk mode buku bila punggung terdeteksi, dengan ambang adaptif.
-        return perjelas(lurus, warna)
+        if (luas < asli.width * asli.height * 0.02) return null
+        return luruskan(asli, sudut)
+    }
+
+    fun rapikan(asli: Bitmap, sudut: List<Titik>, warna: ModeWarna): Bitmap {
+        val dasar = luruskanSaja(asli, sudut) ?: return asli
+        return perjelas(dasar, warna)
     }
 
     /**
